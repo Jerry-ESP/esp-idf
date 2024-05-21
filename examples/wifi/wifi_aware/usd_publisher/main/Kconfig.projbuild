@@ -1,0 +1,33 @@
+menu "Example Configuration"
+
+    config ESP_WIFI_USD_PUB_SVC_NAME
+        string "USD publish service name"
+        default "ESP-USD-TEST"
+
+    config ESP_WIFI_USD_PUB_TTL
+        int "Time to live"
+        range 0 1000
+        default 100
+        help
+            Time to live of the publish instance. If ttl = 0, only one subscribe message is transmitted
+
+    config ESP_WIFI_USD_DEFAULT_CHAN
+        int "Default publish channel"
+        range 1 13
+        default 6
+        help
+            Default channel of publisher
+
+    config ESP_WIFI_USD_SVC_SPECIFIC_INFO
+        string "Service specific info to be transmitted in followup"
+        default "SSI of Publisher"
+        help
+            SSI to be transmitted in publish and followup frames
+
+    config ESP_WIFI_USD_SERVICE_PROTOCOL
+        int "Service protocol type"
+        range 0 4
+        default 0
+        help
+            Service protocol type to be used. Refer `wifi_svc_protocol_type_t`
+endmenu

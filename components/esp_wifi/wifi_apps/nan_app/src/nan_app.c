@@ -17,6 +17,7 @@
 #include "os.h"
 #include "esp_nan.h"
 #include "utils/common.h"
+#include "esp_nan_usd.h"
 
 /* NAN States */
 #define NAN_STARTED_BIT     BIT0
@@ -44,6 +45,7 @@ static bool s_app_default_handlers_set = false;
 static uint8_t null_mac[MACADDR_LEN] = {0};
 static void *s_nan_data_lock = NULL;
 static const uint8_t s_wfa_oui[3] = {0x50, 0x6f, 0x9a};
+static bool s_usd_in_progress = false;
 
 #define NAN_DATA_LOCK() os_mutex_lock(s_nan_data_lock)
 #define NAN_DATA_UNLOCK() os_mutex_unlock(s_nan_data_lock)
@@ -431,7 +433,7 @@ static void nan_fill_params_from_event(void *evt_data, uint8_t event)
 
 static void nan_app_action_service_match(void *arg, esp_event_base_t event_base, int32_t event_id, void *data)
 {
-    if (data == NULL) {
+    if (data == NULL || s_usd_in_progress) {
         return;
     }
     wifi_event_nan_svc_match_t *evt = (wifi_event_nan_svc_match_t *)data;
@@ -449,7 +451,7 @@ static void nan_app_action_service_match(void *arg, esp_event_base_t event_base,
 
 static void nan_app_action_replied(void *arg, esp_event_base_t event_base, int32_t event_id, void *data)
 {
-    if (data == NULL) {
+    if (data == NULL || s_usd_in_progress) {
         return;
     }
     wifi_event_nan_replied_t *evt = (wifi_event_nan_replied_t *)data;
@@ -467,7 +469,7 @@ static void nan_app_action_replied(void *arg, esp_event_base_t event_base, int32
 
 static void nan_app_action_receive(void *arg, esp_event_base_t event_base, int32_t event_id, void *data)
 {
-    if (data == NULL) {
+    if (data == NULL || s_usd_in_progress) {
         return;
     }
     wifi_event_nan_receive_t *evt = (wifi_event_nan_receive_t *)data;
@@ -772,6 +774,13 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
         return ESP_FAIL;
     }
 
+    s_usd_in_progress = false;
+    if (nan_cfg->usd_enabled) {
+        s_usd_in_progress = true;
+        ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "nan_usd", "Failed to initialise NAN USD engine");
+        esp_nan_action_start(NULL);
+    }
+
     EventBits_t bits = os_event_group_wait_bits(nan_event_group, NAN_STARTED_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
     if (!(bits & NAN_STARTED_BIT)) {
         NAN_DATA_LOCK();
@@ -815,11 +824,17 @@ esp_err_t esp_wifi_nan_stop(void)
 
     ESP_RETURN_ON_ERROR(esp_wifi_stop(), TAG, "Stopping NAN failed");
 
+    if (s_usd_in_progress) {
+        esp_nan_usd_deinit();
+        esp_nan_action_stop();
+    }
+
     EventBits_t bits = os_event_group_wait_bits(nan_event_group, NAN_STOPPED_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
     if (!(bits & NAN_STOPPED_BIT)) {
         return ESP_FAIL;
     }
 
+    s_usd_in_progress  = false;
     NAN_DATA_LOCK();
     memset(&s_nan_ctx, 0, sizeof(nan_ctx_t));
     NAN_DATA_UNLOCK();
@@ -830,11 +845,18 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, 
 {
     uint8_t pub_id;
 
+    if (s_usd_in_progress) {
+        return esp_nan_usd_publish(publish_cfg->service_name, publish_cfg->protocol, publish_cfg->ttl, publish_cfg->ssi,
+                        publish_cfg->ssi_len, publish_cfg->usd_default_publish_channel, publish_cfg->usd_chan_list,
+                        publish_cfg->usd_chan_list_len);
+    }
+
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {
         ESP_LOGE(TAG, "NAN not started!");
         goto fail;
     }
+
     if (nan_services_limit_reached()) {
         ESP_LOGE(TAG, "Maximum services limit reached");
         goto fail;
@@ -877,6 +899,12 @@ fail:
 uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe_cfg)
 {
     uint8_t sub_id;
+
+    if (s_usd_in_progress) {
+        /* ToDo: Do we need an arg for subscribe type i.e active, passive ? */
+        return esp_nan_usd_subscribe(subscribe_cfg->service_name, subscribe_cfg->protocol, subscribe_cfg->ttl,
+                        subscribe_cfg->usd_default_subscribe_channel, subscribe_cfg->ssi, subscribe_cfg->ssi_len);
+    }
 
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {
@@ -925,6 +953,11 @@ fail:
 esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
 {
     struct peer_svc_info *p_peer_svc;
+
+    if (s_usd_in_progress) {
+        return esp_nan_usd_transmit(fup_params->inst_id, fup_params->ssi, fup_params->ssi_len,
+                        fup_params->peer_mac, fup_params->peer_inst_id);
+    }
 
     NAN_DATA_LOCK();
     p_peer_svc = nan_find_peer_svc(fup_params->inst_id, fup_params->peer_inst_id,
@@ -1009,6 +1042,24 @@ fail:
 done:
     NAN_DATA_UNLOCK();
     return ESP_OK;
+}
+
+esp_err_t esp_wifi_nan_cancel_publish(uint8_t publish_id)
+{
+    if (s_usd_in_progress) {
+        return esp_nan_usd_cancel_publish(publish_id);
+    } else {
+        return esp_wifi_nan_cancel_service(publish_id);
+    }
+}
+
+esp_err_t esp_wifi_nan_cancel_subscribe(uint8_t subscribe_id)
+{
+    if (s_usd_in_progress) {
+        return esp_nan_usd_cancel_subscribe(subscribe_id);
+    } else {
+        return esp_wifi_nan_cancel_service(subscribe_id);
+    }
 }
 
 uint8_t esp_wifi_nan_datapath_req(wifi_nan_datapath_req_t *req)

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2023 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -20,6 +20,7 @@ extern "C" {
     .master_pref = 2, \
     .scan_time = 3, \
     .warm_up_sec = 5, \
+    .discovery_flag = 0, \
 };
 
 #define NDP_STATUS_ACCEPTED     1
@@ -40,11 +41,12 @@ struct nan_peer_record {
 };
 
 /**
-  * @brief      Start NAN Discovery with provided configuration
+  * @brief      Start NAN Discovery or Unsynchronized service discovery (USD) with provided configuration
   *
   * @attention  This API should be called after esp_wifi_init().
   *
-  * @param      nan_cfg  NAN related parameters to be configured.
+  * @param      nan_cfg     NAN related parameters to be configured.
+  * @param      usd_enabled Setting this to true will start USD
   *
   * @return
   *    - ESP_OK: succeed
@@ -53,7 +55,10 @@ struct nan_peer_record {
 esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg);
 
 /**
-  * @brief      Stop NAN Discovery, end NAN Services and Datapaths
+  * @brief      Stop NAN Discovery or USD and end publish/subscribe services
+  *
+  * @attention  This API will end datapaths if any in NAN synchronization
+  * @attention  This API will stop USD if usd_enabled is set to true, else it will stop NAN Discovery
   *
   * @return
   *    - ESP_OK: succeed
@@ -62,9 +67,10 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg);
 esp_err_t esp_wifi_nan_stop(void);
 
 /**
-  * @brief      Start Publishing a service to the NAN Peers in vicinity
+  * @brief      Start Publishing a service to the NAN/USD Peers in vicinity
   *
   * @attention  This API should be called after esp_wifi_nan_start().
+  * @attention  This API will start a publisher in USD if usd_enabled is true
   *
   * @param      publish_cfg  Configuration parameters for publishing a service.
   * @param      ndp_resp_needed Setting this true will require user response for every NDP Req using esp_wifi_nan_datapath_resp API.
@@ -76,9 +82,10 @@ esp_err_t esp_wifi_nan_stop(void);
 uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, bool ndp_resp_needed);
 
 /**
-  * @brief      Subscribe for a service within the NAN cluster
+  * @brief      Subscribe to a service published by a NAN peer within a cluster or a USD peer
   *
   * @attention  This API should be called after esp_wifi_nan_start().
+  * @attention  This API will start a subscriber in USD if usd_enabled is true
   *
   * @param      subscribe_cfg  Configuration parameters for subscribing for a service.
   *
@@ -89,9 +96,9 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, 
 uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe_cfg);
 
 /**
-  * @brief      Send a follow-up message to the NAN Peer with matched service
+  * @brief      Send a follow-up message to a matched peer in NAN synchronization or USD
   *
-  * @attention  This API should be called after a NAN service is discovered due to a match.
+  * @attention  This API should be called after a NAN/USD service is discovered due to a match.
   *
   * @param      fup_params  Configuration parameters for sending a Follow-up message.
   *
@@ -104,6 +111,8 @@ esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params);
 /**
   * @brief      Cancel a NAN service
   *
+  * @attention  This API is only to be used for cancelling a service in NAN synchronization
+  *
   * @param      service_id Publish/Subscribe service id to be cancelled.
   *
   * @return
@@ -111,6 +120,28 @@ esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params);
   *    - others: failed
   */
 esp_err_t esp_wifi_nan_cancel_service(uint8_t service_id);
+
+/**
+ * @brief       Cancel a NAN/USD publish service
+ *
+ * @param       publish_id of the service to be cancelled.
+ *
+ * @return
+ *    - ESP_OK: succeed
+ *    - others: failed
+ */
+esp_err_t esp_wifi_nan_cancel_publish(uint8_t publish_id);
+
+/**
+ * @brief       Cancel a NAN/USD subscribe service
+ *
+ * @param       subscribe_id of the service to be cancelled.
+ *
+ * @return
+ *    - ESP_OK: succeed
+ *    - others: failed
+ */
+esp_err_t esp_wifi_nan_cancel_subscribe(uint8_t subscribe_id);
 
 /**
   * @brief      Send NAN Datapath Request to a NAN Publisher with matched service

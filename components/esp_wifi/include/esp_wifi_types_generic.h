@@ -590,6 +590,7 @@ typedef struct {
     uint8_t master_pref;   /**< Device's preference value to serve as NAN Master */
     uint8_t scan_time;     /**< Scan time in seconds while searching for a NAN cluster */
     uint16_t warm_up_sec;  /**< Warm up time before assuming NAN Anchor Master role */
+    bool usd_enabled;      /**< Zero in case of NAN Synchronization, one in case of Unsynchronized service discovery */
 } wifi_nan_config_t;
 
 /**
@@ -908,6 +909,12 @@ typedef struct {
     uint8_t reserved: 4;                            /**< Reserved */
     uint16_t ssi_len;                               /**< Length of service specific info, maximum allowed length - ESP_WIFI_MAX_SVC_SSI_LEN */
     uint8_t *ssi;                                   /**< Service Specific Info of type wifi_nan_wfa_ssi_t for WFA defined protocols, otherwise proprietary and defined by Applications */
+    /* USD specific configuration */
+    unsigned int ttl;                               /**< If ttl=0, only one Publish message is transmitted, only for USD */
+    uint8_t usd_default_publish_channel;            /**< If not specified, default channel 6 is used */
+    uint8_t *usd_chan_list;                         /**< Indicates publish channel list used in USD */
+    uint8_t usd_chan_list_len;                      /**< Indicates the length of usd_chan_list */
+    /* USD specific configuration ends */
 } wifi_nan_publish_cfg_t;
 
 /**
@@ -926,6 +933,10 @@ typedef struct {
     uint8_t reserved: 4;                            /**< Reserved */
     uint16_t ssi_len;                               /**< Length of service specific info, maximum allowed length - ESP_WIFI_MAX_SVC_SSI_LEN */
     uint8_t *ssi;                                   /**< Service Specific Info of type wifi_nan_wfa_ssi_t for WFA defined protocols, otherwise proprietary and defined by Applications */
+    /* USD specific configuration */
+    unsigned int ttl;                               /**< If ttl=0, only one Subscribe message is transmitted, only for USD */
+    uint8_t usd_default_subscribe_channel;          /**< If not specified, default channel 6 is used */
+    /* USD specific configuration ends */
 } wifi_nan_subscribe_cfg_t;
 
 /**

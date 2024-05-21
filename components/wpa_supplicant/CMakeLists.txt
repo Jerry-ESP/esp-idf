@@ -240,8 +240,16 @@ else()
     set(wps_registrar_src "")
 endif()
 
+if(CONFIG_ESP_WIFI_USD_ENABLE)
+    set(usd_src
+    "src/common/nan_de.c"
+    "esp_supplicant/src/esp_nan_usd.c")
+else()
+    set(usd_src "")
+endif()
+
 idf_component_register(SRCS "${srcs}" "${esp_srcs}" "${tls_src}" "${roaming_src}"
-                            "${crypto_src}" "${mbo_src}" "${dpp_src}" "${wps_registrar_src}"
+                            "${crypto_src}" "${mbo_src}" "${dpp_src}" "${wps_registrar_src}" "${usd_src}"
                     INCLUDE_DIRS include port/include esp_supplicant/include
                     PRIV_INCLUDE_DIRS src src/utils esp_supplicant/src src/crypto
                                       ../esp_wifi/wifi_apps/roaming_app/include

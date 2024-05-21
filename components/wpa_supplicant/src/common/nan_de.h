@@ -10,10 +10,10 @@
 #define NAN_DE_H
 
 #include "nan.h"
-
+#include "utils/common.h"
 /* Maximum number of active local publish and subscribe instances */
 #ifndef NAN_DE_MAX_SERVICE
-#define NAN_DE_MAX_SERVICE 20
+#define NAN_DE_MAX_SERVICE 2
 #endif /* NAN_DE_MAX_SERVICE */
 
 struct nan_de;

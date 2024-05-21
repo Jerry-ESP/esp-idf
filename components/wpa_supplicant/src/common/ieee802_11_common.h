@@ -45,4 +45,6 @@ u8 get_operating_class(u8 chan, int sec_channel);
 int ieee802_11_ie_count(const u8 *ies, size_t ies_len);
 struct wpabuf * ieee802_11_vendor_ie_concat(const u8 *ies, size_t ies_len,
 					    u32 oui_type);
+enum hostapd_hw_mode ieee80211_freq_to_chan(int freq, u8 *channel);
+int ieee80211_chan_to_freq_global(u8 op_class, u8 chan);
 #endif /* IEEE802_11_COMMON_H */

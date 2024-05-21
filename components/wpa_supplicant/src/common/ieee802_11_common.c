@@ -408,3 +408,326 @@ u8 get_operating_class(u8 chan, int sec_channel)
 
 	return op_class;
 }
+
+enum hostapd_hw_mode
+ieee80211_freq_to_channel_ext(unsigned int freq, int sec_channel,
+                              enum oper_chan_width chanwidth,
+                              u8 *op_class, u8 *channel)
+{
+        u8 vht_opclass;
+
+        /* TODO: more operating classes */
+
+        if (sec_channel > 1 || sec_channel < -1)
+                return NUM_HOSTAPD_MODES;
+
+        if (freq >= 2412 && freq <= 2472) {
+                if ((freq - 2407) % 5)
+                        return NUM_HOSTAPD_MODES;
+
+                if (chanwidth)
+                        return NUM_HOSTAPD_MODES;
+
+                /* 2.407 GHz, channels 1..13 */
+                if (sec_channel == 1)
+                        *op_class = 83;
+                else if (sec_channel == -1)
+                        *op_class = 84;
+                else
+                        *op_class = 81;
+
+                *channel = (freq - 2407) / 5;
+
+                return HOSTAPD_MODE_IEEE80211G;
+        }
+
+        if (freq == 2484) {
+                if (sec_channel || chanwidth)
+                        return NUM_HOSTAPD_MODES;
+
+                *op_class = 82; /* channel 14 */
+                *channel = 14;
+
+                return HOSTAPD_MODE_IEEE80211B;
+        }
+
+        if (freq >= 4900 && freq < 5000) {
+                if ((freq - 4000) % 5)
+                        return NUM_HOSTAPD_MODES;
+                *channel = (freq - 4000) / 5;
+                *op_class = 0; /* TODO */
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+        switch (chanwidth) {
+        case CONF_OPER_CHWIDTH_80MHZ:
+                vht_opclass = 128;
+                break;
+        case CONF_OPER_CHWIDTH_160MHZ:
+                vht_opclass = 129;
+                break;
+        case CONF_OPER_CHWIDTH_80P80MHZ:
+                vht_opclass = 130;
+                break;
+        default:
+                vht_opclass = 0;
+                break;
+        }
+
+        /* 5 GHz, channels 36..48 */
+        if (freq >= 5180 && freq <= 5240) {
+                if ((freq - 5000) % 5)
+                        return NUM_HOSTAPD_MODES;
+
+                if (vht_opclass)
+                        *op_class = vht_opclass;
+                else if (sec_channel == 1)
+                        *op_class = 116;
+                else if (sec_channel == -1)
+                        *op_class = 117;
+                else
+                        *op_class = 115;
+
+                *channel = (freq - 5000) / 5;
+
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+
+        /* 5 GHz, channels 52..64 */
+        if (freq >= 5260 && freq <= 5320) {
+                if ((freq - 5000) % 5)
+                        return NUM_HOSTAPD_MODES;
+
+                if (vht_opclass)
+                        *op_class = vht_opclass;
+                else if (sec_channel == 1)
+                        *op_class = 119;
+                else if (sec_channel == -1)
+                        *op_class = 120;
+                else
+                        *op_class = 118;
+
+                *channel = (freq - 5000) / 5;
+
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+       /* 5 GHz, channels 149..177 */
+        if (freq >= 5745 && freq <= 5885) {
+                if ((freq - 5000) % 5)
+                        return NUM_HOSTAPD_MODES;
+
+                if (vht_opclass)
+                        *op_class = vht_opclass;
+                else if (sec_channel == 1)
+                        *op_class = 126;
+                else if (sec_channel == -1)
+                        *op_class = 127;
+                else if (freq <= 5805)
+                        *op_class = 124;
+                else
+                        *op_class = 125;
+
+                *channel = (freq - 5000) / 5;
+
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+
+        /* 5 GHz, channels 100..144 */
+        if (freq >= 5500 && freq <= 5720) {
+                if ((freq - 5000) % 5)
+                        return NUM_HOSTAPD_MODES;
+
+                if (vht_opclass)
+                        *op_class = vht_opclass;
+                else if (sec_channel == 1)
+                        *op_class = 122;
+                else if (sec_channel == -1)
+                        *op_class = 123;
+                else
+                        *op_class = 121;
+
+                *channel = (freq - 5000) / 5;
+
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+
+        if (freq >= 5000 && freq < 5900) {
+                if ((freq - 5000) % 5)
+                        return NUM_HOSTAPD_MODES;
+                *channel = (freq - 5000) / 5;
+                *op_class = 0; /* TODO */
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+        if (freq > 5950 && freq <= 7115) {
+                if ((freq - 5950) % 5)
+                        return NUM_HOSTAPD_MODES;
+
+                switch (chanwidth) {
+                case CONF_OPER_CHWIDTH_80MHZ:
+                        *op_class = 133;
+                        break;
+                case CONF_OPER_CHWIDTH_160MHZ:
+                        *op_class = 134;
+                        break;
+                case CONF_OPER_CHWIDTH_80P80MHZ:
+                        *op_class = 135;
+                        break;
+                case CONF_OPER_CHWIDTH_320MHZ:
+                        *op_class = 137;
+                        break;
+                default:
+                        if (sec_channel)
+                                *op_class = 132;
+                        else
+                                *op_class = 131;
+                        break;
+                }
+
+                *channel = (freq - 5950) / 5;
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+
+        if (freq == 5935) {
+                *op_class = 136;
+                *channel = (freq - 5925) / 5;
+                return HOSTAPD_MODE_IEEE80211A;
+        }
+
+                /* 56.16 GHz, channel 1..6 */
+        if (freq >= 56160 + 2160 * 1 && freq <= 56160 + 2160 * 6) {
+                if (sec_channel)
+                        return NUM_HOSTAPD_MODES;
+
+                switch (chanwidth) {
+                case CONF_OPER_CHWIDTH_USE_HT:
+                case CONF_OPER_CHWIDTH_2160MHZ:
+                        *channel = (freq - 56160) / 2160;
+                        *op_class = 180;
+                        break;
+                case CONF_OPER_CHWIDTH_4320MHZ:
+                        /* EDMG channels 9 - 13 */
+                        if (freq > 56160 + 2160 * 5)
+                                return NUM_HOSTAPD_MODES;
+
+                        *channel = (freq - 56160) / 2160 + 8;
+                        *op_class = 181;
+                        break;
+                case CONF_OPER_CHWIDTH_6480MHZ:
+                        /* EDMG channels 17 - 20 */
+                        if (freq > 56160 + 2160 * 4)
+                                return NUM_HOSTAPD_MODES;
+
+                        *channel = (freq - 56160) / 2160 + 16;
+                        *op_class = 182;
+                        break;
+                case CONF_OPER_CHWIDTH_8640MHZ:
+                        /* EDMG channels 25 - 27 */
+                        if (freq > 56160 + 2160 * 3)
+                                return NUM_HOSTAPD_MODES;
+
+                        *channel = (freq - 56160) / 2160 + 24;
+                        *op_class = 183;
+                        break;
+                default:
+                        return NUM_HOSTAPD_MODES;
+                }
+
+                return HOSTAPD_MODE_IEEE80211AD;
+        }
+
+        return NUM_HOSTAPD_MODES;
+}
+
+enum hostapd_hw_mode ieee80211_freq_to_chan(int freq, u8 *channel)
+{
+        u8 op_class;
+
+        return ieee80211_freq_to_channel_ext(freq, 0, CONF_OPER_CHWIDTH_USE_HT,
+                                             &op_class, channel);
+}
+
+int ieee80211_chan_to_freq_global(u8 op_class, u8 chan)
+{
+        /* Table E-4 in IEEE Std 802.11-2020 - Global operating classes */
+        switch (op_class) {
+        case 81:
+                /* channels 1..13 */
+                if (chan < 1 || chan > 13)
+                        return -1;
+                return 2407 + 5 * chan;
+        case 82:
+                /* channel 14 */
+                if (chan != 14)
+                        return -1;
+                return 2414 + 5 * chan;
+        case 83: /* channels 1..9; 40 MHz */
+        case 84: /* channels 5..13; 40 MHz */
+                if (chan < 1 || chan > 13)
+                        return -1;
+                return 2407 + 5 * chan;
+        case 115: /* channels 36,40,44,48; indoor only */
+        case 116: /* channels 36,44; 40 MHz; indoor only */
+        case 117: /* channels 40,48; 40 MHz; indoor only */
+        case 118: /* channels 52,56,60,64; dfs */
+        case 119: /* channels 52,60; 40 MHz; dfs */
+        case 120: /* channels 56,64; 40 MHz; dfs */
+                if (chan < 36 || chan > 64)
+                        return -1;
+                return 5000 + 5 * chan;
+        case 121: /* channels 100-144 */
+        case 122: /* channels 100-140; 40 MHz */
+        case 123: /* channels 104-144; 40 MHz */
+                if (chan < 100 || chan > 144)
+                        return -1;
+                return 5000 + 5 * chan;
+        case 124: /* channels 149,153,157,161 */
+                if (chan < 149 || chan > 161)
+                        return -1;
+                return 5000 + 5 * chan;
+        case 125: /* channels 149,153,157,161,165,169,173,177 */
+        case 126: /* channels 149,157,165,173; 40 MHz */
+        case 127: /* channels 153,161,169,177; 40 MHz */
+                if (chan < 149 || chan > 177)
+                        return -1;
+                return 5000 + 5 * chan;
+        case 128: /* center freqs 42, 58, 106, 122, 138, 155, 171; 80 MHz */
+        case 130: /* center freqs 42, 58, 106, 122, 138, 155, 171; 80 MHz */
+                if (chan < 36 || chan > 177)
+                        return -1;
+                return 5000 + 5 * chan;
+        case 129: /* center freqs 50, 114, 163; 160 MHz */
+                if (chan < 36 || chan > 177)
+                        return -1;
+                return 5000 + 5 * chan;
+        case 131: /* UHB channels, 20 MHz: 1, 5, 9.. */
+        case 132: /* UHB channels, 40 MHz: 3, 11, 19.. */
+        case 133: /* UHB channels, 80 MHz: 7, 23, 39.. */
+        case 134: /* UHB channels, 160 MHz: 15, 47, 79.. */
+        case 135: /* UHB channels, 80+80 MHz: 7, 23, 39.. */
+        case 137: /* UHB channels, 320 MHz: 31, 63, 95, 127, 159, 191 */
+                if (chan < 1 || chan > 233)
+                        return -1;
+                return 5950 + chan * 5;
+        case 136: /* UHB channels, 20 MHz: 2 */
+                if (chan == 2)
+                        return 5935;
+                return -1;
+        case 180: /* 60 GHz band, channels 1..8 */
+                if (chan < 1 || chan > 8)
+                        return -1;
+                return 56160 + 2160 * chan;
+        case 181: /* 60 GHz band, EDMG CB2, channels 9..15 */
+                if (chan < 9 || chan > 15)
+                        return -1;
+                return 56160 + 2160 * (chan - 8);
+        case 182: /* 60 GHz band, EDMG CB3, channels 17..22 */
+                if (chan < 17 || chan > 22)
+                        return -1;
+                return 56160 + 2160 * (chan - 16);
+        case 183: /* 60 GHz band, EDMG CB4, channel 25..29 */
+                if (chan < 25 || chan > 29)
+                        return -1;
+                return 56160 + 2160 * (chan - 24);
+        default:
+                return -1;
+        }
+}

@@ -15,6 +15,7 @@
 #include "ieee802_11_defs.h"
 #include "nan.h"
 #include "nan_de.h"
+#include "ctype.h"
 
 static const u8 nan_network_id[ETH_ALEN] =
 { 0x51, 0x6f, 0x9a, 0x01, 0x00, 0x00 };
@@ -58,6 +59,9 @@ struct nan_de_service {
 	struct os_reltime next_publish_state;
 	struct os_reltime next_publish_chan;
 	unsigned int next_publish_duration;
+#ifdef ESP_SUPPLICANT
+        bool pause_indefinitely;
+#endif
 };
 
 struct nan_de {
@@ -437,9 +441,15 @@ static int nan_de_next_multicast(struct nan_de *de, struct nan_de_service *srv,
 	if (srv->type == NAN_DE_PUBLISH && srv->publish.ttl == 0)
 		return -1;
 
+#ifdef ESP_SUPPLICANT
+        if (srv->type == NAN_DE_PUBLISH &&
+	    (os_reltime_initialized(&srv->pause_state_end) || srv->pause_indefinitely))
+                return -1;
+#else
 	if (srv->type == NAN_DE_PUBLISH &&
 	    os_reltime_initialized(&srv->pause_state_end))
 		return -1;
+#endif
 
 	period = srv->type == NAN_DE_PUBLISH ?
 		srv->publish.announcement_period :
@@ -530,8 +540,13 @@ static void nan_de_start_new_publish_state(struct nan_de_service *srv,
 
 	nan_de_set_publish_times(srv);
 
-	if (os_reltime_initialized(&srv->pause_state_end))
+#ifdef ESP_SUPPLICANT
+	if (os_reltime_initialized(&srv->pause_state_end) || srv->pause_indefinitely)
 		return;
+#else
+	if (os_reltime_initialized(&srv->pause_state_end))
+                return;
+#endif
 
 	if (srv->in_multi_chan && srv->freq_list && srv->freq_list[0]) {
 		if (!srv->first_multi_chan)
@@ -583,7 +598,11 @@ static void nan_de_timer(void *eloop_ctx, void *timeout_ctx)
 		    (os_reltime_before(&srv->pause_state_end, &now) ||
 		     (srv->publish.fsd &&
 		      os_reltime_initialized(&srv->last_followup) &&
+#ifdef ESP_SUPPLICANT
+		      os_reltime_expired(&now, &srv->last_followup, 60))))
+#else
 		      os_reltime_expired(&now, &srv->last_followup, 1))))
+#endif
 			nan_de_unpause_state(srv);
 
 		srv_next = nan_de_srv_time_to_next(de, srv, &now);
@@ -865,6 +884,11 @@ static void nan_de_rx_subscribe(struct nan_de *de, struct nan_de_service *srv,
 	if (!srv->publish.solicited)
 		return;
 
+#ifdef ESP_SUPPLICANT
+        if (srv->pause_indefinitely)
+            return;
+#endif
+
 	if (os_reltime_initialized(&srv->pause_state_end) &&
 	    (!ether_addr_equal(peer_addr, srv->sel_peer_addr) ||
 	     instance_id != srv->sel_peer_id)) {
@@ -937,7 +961,13 @@ static void nan_de_rx_subscribe(struct nan_de *de, struct nan_de_service *srv,
 		  de->nmi, wildcard_bssid, buf);
 	wpabuf_free(buf);
 
-	nan_de_pause_state(srv, peer_addr, instance_id);
+#ifdef ESP_SUPPLICANT
+        /* Don't reset pause state timeout for every replied event */
+        if (!os_reltime_initialized(&srv->pause_state_end))
+                nan_de_pause_state(srv, peer_addr, instance_id);
+#else
+        nan_de_pause_state(srv, peer_addr, instance_id);
+#endif
 
 	if (!srv->publish.disable_events && de->cb.replied)
 		de->cb.replied(de->cb.ctx, srv->id, peer_addr, instance_id,
@@ -966,6 +996,15 @@ static void nan_de_rx_follow_up(struct nan_de *de, struct nan_de_service *srv,
 
 	if (srv->type == NAN_DE_PUBLISH && !ssi)
 		nan_de_pause_state(srv, peer_addr, instance_id);
+
+#ifdef ESP_SUPPLICANT
+        /* After receiving followup with SSI from peer that triggered pause state,
+        * continue to be in pause state until USD is terminated */
+        if (os_reltime_initialized(&srv->pause_state_end) && ssi &&
+            srv->type == NAN_DE_PUBLISH && ether_addr_equal(peer_addr, srv->sel_peer_addr)) {
+            srv->pause_indefinitely = true;
+        }
+#endif
 
 	if (de->cb.receive)
 		de->cb.receive(de->cb.ctx, srv->id, instance_id, ssi, ssi_len,

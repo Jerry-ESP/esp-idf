@@ -313,6 +313,7 @@ static int esp_nan_usd_publish_internal(const char *service_name, enum nan_servi
     struct wpabuf *buf = NULL;
     int freq, freq_list_len = 0, *freq_list = NULL;
     struct nan_publish_params pub_params = ESP_USD_PUBLISH_DEFAULT_PARAMS();
+    bool p2p = false;
 
     if (!g_nan_de) {
         return -1;
@@ -344,7 +345,7 @@ static int esp_nan_usd_publish_internal(const char *service_name, enum nan_servi
     }
 
     publish_id = nan_de_publish(g_nan_de, service_name, srv_proto_type,
-                                buf, NULL, &pub_params);
+                                buf, NULL, &pub_params, p2p);
 
     wpabuf_free(buf);
     if (freq_list) {
@@ -395,6 +396,7 @@ static int esp_nan_usd_subscribe_internal(const char *service_name, enum nan_ser
     int subscribe_id, freq;
     struct wpabuf *buf = NULL;
     struct nan_subscribe_params sub_params = ESP_USD_SUBSCRIBE_DEFAULT_PARAMS();
+    bool p2p = false;
 
     if (!g_nan_de) {
         return -1;
@@ -413,7 +415,7 @@ static int esp_nan_usd_subscribe_internal(const char *service_name, enum nan_ser
         wpabuf_put_data(buf, ssi, ssi_len);
     }
 
-    subscribe_id = nan_de_subscribe(g_nan_de, service_name, srv_proto_type, buf, NULL, &sub_params);
+    subscribe_id = nan_de_subscribe(g_nan_de, service_name, srv_proto_type, buf, NULL, &sub_params, p2p);
 
     wpabuf_free(buf);
     return subscribe_id;

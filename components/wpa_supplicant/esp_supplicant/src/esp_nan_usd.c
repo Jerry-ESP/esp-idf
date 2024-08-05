@@ -260,6 +260,11 @@ esp_err_t esp_nan_usd_init(void)
 {
     struct nan_callbacks cb;
     uint8_t mac[ETH_ALEN];
+#ifndef ESP_SUPPLICANT
+    bool offload = wpa_s->drv_flags2 & WPA_DRIVER_FLAGS2_NAN_OFFLOAD;
+#else
+    bool offload = false;
+#endif
 
     os_memset(&cb, 0, sizeof(cb));
     cb.ctx = NULL;
@@ -275,7 +280,7 @@ esp_err_t esp_nan_usd_init(void)
     ESP_RETURN_ON_ERROR(esp_wifi_start(), "NAN-USD", "Starting WiFi failed");
 
     ESP_RETURN_ON_ERROR(esp_wifi_get_mac(WIFI_IF_STA, mac), "NAN-USD", "Fetching MAC of STA ifx failed");
-    g_nan_de = nan_de_init(mac, false, &cb);
+    g_nan_de = nan_de_init(mac, offload, false, &cb);
     if (!g_nan_de) {
         return ESP_FAIL;
     }

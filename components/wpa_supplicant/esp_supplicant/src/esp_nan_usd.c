@@ -88,7 +88,7 @@ int esp_nan_de_rx_action(uint8_t *hdr, uint8_t *payload, size_t len, uint8_t cha
      * NAN PROTOCOL - Variable */
 
     payload += 1 + 1 + 3 + 1;
-    nan_de_rx_sdf(g_nan_de, rx_hdr->addr2, freq, payload, len - 6);
+    nan_de_rx_sdf(g_nan_de, rx_hdr->addr2, rx_hdr->addr3, freq, payload, len - 6);
     return 0;
 }
 
@@ -223,7 +223,7 @@ static void esp_nan_de_subscribe_terminated(void *ctx, int subscribe_id,
 
 static void esp_nan_de_receive(void *ctx, int id, int peer_instance_id,
                                const u8 *ssi, size_t ssi_len,
-                               const u8 *peer_addr)
+                               const u8 *peer_addr, const u8 *a3)
 {
     wpa_hexdump(MSG_INFO, "NAN_RECEIVE", ssi, ssi_len);
 
@@ -233,6 +233,8 @@ static void esp_nan_de_receive(void *ctx, int id, int peer_instance_id,
     }
     evt->inst_id = id;
     evt->peer_inst_id = peer_instance_id;
+    /* TODO-Sarvesh: Include a3 in event also ?
+     * (upstream commit fbbc9cb9e2b3540c80c33f69a4032fef0d68fb06) */
     memcpy(evt->peer_if_mac, peer_addr, ETH_ALEN);
     if (ssi && ssi_len) {
         memcpy(evt->ssi, ssi, ssi_len);
@@ -437,6 +439,11 @@ esp_err_t esp_nan_usd_cancel_subscribe(int subscribe_id)
     return ESP_OK;
 }
 
+/* TODO-Sarvesh: Decide whether we want to expose A3 as a configuration parameter 
+ * to the user in 'struct wifi_nan_followup_params_t'.
+ * For now, keep default value of A3 to NULL, which translates into nan_network_id.
+ * Note: In supplicant P2P requires different A3 than the nan_network_id. Hence we are
+ * fine for now. */
 esp_err_t esp_nan_usd_transmit(int handle, const uint8_t *ssi, uint16_t ssi_len, const u8 *peer_addr, u8 req_instance_id)
 {
     struct wpabuf *buf = NULL;
@@ -455,7 +462,8 @@ esp_err_t esp_nan_usd_transmit(int handle, const uint8_t *ssi, uint16_t ssi_len,
         wpabuf_put_data(buf, ssi, ssi_len);
     }
 
-    ret = nan_de_transmit(g_nan_de, handle, buf, NULL, peer_addr, req_instance_id);
+    /* Passing A3 = NULL as of now. Enough for USD */
+    ret = nan_de_transmit(g_nan_de, handle, buf, NULL, peer_addr, NULL, req_instance_id);
 
     wpabuf_free(buf);
     return ret;

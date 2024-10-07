@@ -23,6 +23,7 @@
 #include "esp_log.h"
 #include "esp_check.h"
 #include "nvs_flash.h"
+#include "esp_nan_usd.h"
 
 #define MAC_ADDR_LEN 6
 
@@ -93,9 +94,7 @@ void wifi_usd_subscribe(void)
                     NULL,
                     &instance_any_id));
 
-    wifi_nan_config_t nan_cfg;
-    nan_cfg.usd_enabled = true;
-    ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_start(&nan_cfg), TAG, "Starting USD failed");
+    ESP_RETURN_VOID_ON_ERROR(esp_nan_usd_init(), TAG, "NAN-USD initialization failed");
 
     wifi_nan_subscribe_cfg_t subscribe_cfg = {
         .service_name = EXAMPLE_USD_SVC_NAME,
@@ -106,7 +105,7 @@ void wifi_usd_subscribe(void)
         .usd_default_subscribe_channel = EXAMPLE_USD_DEFAULT_SUB_CHANNEL,
     };
 
-    subscribe_id = esp_wifi_nan_subscribe_service(&subscribe_cfg);
+    subscribe_id = esp_nan_usd_subscribe(&subscribe_cfg);
     if (subscribe_id == 0) {
         ESP_LOGE(TAG, "Subscribing to %s failed", subscribe_cfg.service_name);
         return;

@@ -579,7 +579,6 @@ menu "Wi-Fi"
         config ESP_WIFI_USD_ENABLE
             bool "Enable NAN USD"
             default n
-            depends on SOC_WIFI_NAN_SUPPORT
             help
                 Enable NAN(WiFi Aware) Unsynchronized service discovery
 

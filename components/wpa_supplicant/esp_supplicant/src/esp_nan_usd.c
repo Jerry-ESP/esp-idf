@@ -106,7 +106,7 @@ static int esp_nan_de_tx(void *ctx, unsigned int freq, unsigned int wait_time,
         return ESP_FAIL;
     }
 
-    req->ifx = WIFI_IF_NAN;
+    req->ifx = WIFI_IF_STA;
     memcpy(req->dest_mac, dst, ETH_ALEN);
     req->no_ack = false;
     req->data_len = buf_len;
@@ -145,7 +145,7 @@ static int esp_nan_de_listen(void *ctx, unsigned int freq, unsigned int duration
         wpa_printf(MSG_ERROR, "Failed to allocate for ROC request");
         return ESP_FAIL;
     }
-    req->ifx = WIFI_IF_NAN;
+    req->ifx = WIFI_IF_STA;
     req->type = WIFI_ROC_REQ;
     req->channel = channel;
     req->wait_time_ms = duration;
@@ -271,7 +271,10 @@ esp_err_t esp_nan_usd_init(void)
     cb.subscribe_terminated = esp_nan_de_subscribe_terminated;
     cb.receive = esp_nan_de_receive;
 
-    ESP_RETURN_ON_ERROR(esp_wifi_get_mac(WIFI_IF_NAN, mac), "nan_usd", "Fetching MAC of NAN ifx failed");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), "NAN-USD", "Setting STA mode failed");
+    ESP_RETURN_ON_ERROR(esp_wifi_start(), "NAN-USD", "Starting WiFi failed");
+
+    ESP_RETURN_ON_ERROR(esp_wifi_get_mac(WIFI_IF_STA, mac), "NAN-USD", "Fetching MAC of STA ifx failed");
     g_nan_de = nan_de_init(mac, false, &cb);
     if (!g_nan_de) {
         return ESP_FAIL;
@@ -297,9 +300,9 @@ int esp_nan_get_freq_list(int *freq_list, uint8_t *chan_list, uint8_t chan_list_
     return freq_ind;
 }
 
-int esp_nan_usd_publish(const char *service_name, enum nan_service_protocol_type srv_proto_type,
-                        unsigned int ttl, uint8_t *ssi, uint16_t ssi_len, uint8_t default_channel,
-                        uint8_t *chan_list, uint8_t chan_list_len)
+static int esp_nan_usd_publish_internal(const char *service_name, enum nan_service_protocol_type srv_proto_type,
+                                        unsigned int ttl, uint8_t *ssi, uint16_t ssi_len, uint8_t default_channel,
+                                        uint8_t *chan_list, uint8_t chan_list_len)
 {
     int publish_id;
     struct wpabuf *buf = NULL;
@@ -345,6 +348,13 @@ int esp_nan_usd_publish(const char *service_name, enum nan_service_protocol_type
     return publish_id;
 }
 
+int esp_nan_usd_publish(const wifi_nan_publish_cfg_t *publish_cfg)
+{
+    return esp_nan_usd_publish_internal(publish_cfg->service_name, WIFI_SVC_PROTO_RESERVED, publish_cfg->ttl, publish_cfg->ssi,
+                                        publish_cfg->ssi_len, publish_cfg->usd_default_publish_channel, publish_cfg->usd_chan_list,
+                                        publish_cfg->usd_chan_list_len);
+}
+
 esp_err_t esp_nan_usd_update_publish(int publish_id, uint8_t *ssi, uint16_t ssi_len)
 {
     struct wpabuf *buf = NULL;
@@ -374,8 +384,8 @@ esp_err_t esp_nan_usd_cancel_publish(int publish_id)
     return ESP_OK;
 }
 
-int esp_nan_usd_subscribe(const char *service_name, enum nan_service_protocol_type srv_proto_type,
-                          unsigned int ttl, uint8_t default_channel, uint8_t *ssi, uint16_t ssi_len)
+static int esp_nan_usd_subscribe_internal(const char *service_name, enum nan_service_protocol_type srv_proto_type,
+                                          unsigned int ttl, uint8_t default_channel, uint8_t *ssi, uint16_t ssi_len)
 {
     int subscribe_id, freq;
     struct wpabuf *buf = NULL;
@@ -404,6 +414,12 @@ int esp_nan_usd_subscribe(const char *service_name, enum nan_service_protocol_ty
     return subscribe_id;
 }
 
+int esp_nan_usd_subscribe(const wifi_nan_subscribe_cfg_t *subscribe_cfg)
+{
+    return esp_nan_usd_subscribe_internal(subscribe_cfg->service_name, WIFI_SVC_PROTO_RESERVED, subscribe_cfg->ttl,
+                                          subscribe_cfg->usd_default_subscribe_channel, subscribe_cfg->ssi, subscribe_cfg->ssi_len);
+}
+
 esp_err_t esp_nan_usd_cancel_subscribe(int subscribe_id)
 {
     if (!g_nan_de) {
@@ -425,6 +441,10 @@ esp_err_t esp_nan_usd_transmit(int handle, const uint8_t *ssi, uint16_t ssi_len,
 
     if (ssi && ssi_len) {
         buf = wpabuf_alloc(ssi_len);
+        if (!buf) {
+            wpa_printf(MSG_ERROR, "Allocating memory failed for NaN-USD transmit");
+            return ESP_FAIL;
+        }
         wpabuf_put_data(buf, ssi, ssi_len);
     }
 

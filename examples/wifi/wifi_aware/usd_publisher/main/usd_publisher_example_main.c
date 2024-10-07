@@ -23,6 +23,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "esp_nan_usd.h"
 
 #define MAC_ADDR_LEN 6
 
@@ -70,9 +71,7 @@ void wifi_usd_publish(void)
                     NULL,
                     &instance_any_id));
 
-    wifi_nan_config_t nan_cfg;
-    nan_cfg.usd_enabled = true;
-    ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_start(&nan_cfg), TAG, "Starting USD failed");
+    ESP_RETURN_VOID_ON_ERROR(esp_nan_usd_init(), TAG, "NAN-USD initialization failed");
 
     uint8_t chan_list[] = {1,6,11};
     wifi_nan_publish_cfg_t publish_cfg = {
@@ -80,13 +79,13 @@ void wifi_usd_publish(void)
         .ttl = EXAMPLE_USD_TTL,
         .ssi = (uint8_t *)EXAMPLE_USD_SVC_INFO,
         .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
-        .protocol = EXAMPLE_USD_SERVICE_PROTOCOL,
         .usd_default_publish_channel = EXAMPLE_USD_DEFAULT_PUB_CHANNEL,
         .usd_chan_list = chan_list,
         .usd_chan_list_len = sizeof(chan_list),
     };
 
-    publish_id = esp_wifi_nan_publish_service(&publish_cfg, 0);
+    publish_id = esp_nan_usd_publish(&publish_cfg);
+
     if (publish_id == 0) {
         ESP_LOGE(TAG, "Publishing to %s failed", publish_cfg.service_name);
         return;
@@ -95,15 +94,15 @@ void wifi_usd_publish(void)
     EventBits_t bits = xEventGroupWaitBits(s_nan_event_group, NAN_RECEIVE, pdFALSE, pdFALSE, portMAX_DELAY);
     if (bits & NAN_RECEIVE) {
         xEventGroupClearBits(s_nan_event_group, NAN_RECEIVE);
-        wifi_nan_followup_params_t fup = {
+        wifi_nan_followup_params_t fup_params = {
             .inst_id = publish_id,
             .peer_inst_id = g_peer_inst_id,
             .ssi = (uint8_t *)EXAMPLE_USD_SVC_INFO,
             .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
-            .protocol = EXAMPLE_USD_SERVICE_PROTOCOL,
         };
-        memcpy(fup.peer_mac, g_peer_mac, MAC_ADDR_LEN);
-        ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_send_message(&fup), TAG, "Sending message to peer with ID %d failed!", g_peer_inst_id);
+        memcpy(fup_params.peer_mac, g_peer_mac, MAC_ADDR_LEN);
+        ESP_RETURN_VOID_ON_ERROR(esp_nan_usd_transmit(fup_params.inst_id, fup_params.ssi, fup_params.ssi_len,
+                        fup_params.peer_mac, fup_params.peer_inst_id), TAG, "Sending message to peer with ID %d failed!", g_peer_inst_id);
     }
 }
 

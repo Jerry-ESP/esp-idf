@@ -92,6 +92,9 @@ struct nan_de * nan_de_init(const u8 *nmi, bool ap,
 
 	os_memcpy(de->nmi, nmi, ETH_ALEN);
 	de->ap = ap;
+	/* upstream supplicant has support for max_listen_interval.
+	 * we can use some hardcoded value for now.
+	 * (upstream supplicant commit 296141fe96) */
 	os_memcpy(&de->cb, cb, sizeof(*cb));
 
 	return de;
@@ -255,6 +258,10 @@ static void nan_de_tx_sdf(struct nan_de *de, struct nan_de_service *srv,
 		wpabuf_put_le16(buf, sdea_ctrl);
 		if (ssi) {
 			wpabuf_put_le16(buf, 4 + wpabuf_len(ssi));
+			/* TODO-Sarvesh: If supplicant puts WIFI_OUI while tx
+			 * and removes it while parsing the recieved message,
+			 * It should not casue an issue as such. This will be
+			 * transperant to the user */
 			wpabuf_put_be24(buf, OUI_WFA);
 			wpabuf_put_u8(buf, srv->srv_proto_type);
 			wpabuf_put_buf(buf, ssi);
@@ -317,6 +324,8 @@ static void nan_de_check_chan_change(struct nan_de_service *srv)
 		srv->next_publish_duration = 0;
 	} else if (srv->in_multi_chan) {
 		if (!os_reltime_initialized(&srv->pause_state_end)) {
+			/* TODO-Sarvesh: Make sure that we are using all channels
+			 * mentioned in the channel list */
 			srv->multi_chan_idx++;
 			if (srv->freq_list[srv->multi_chan_idx] == 0)
 				srv->multi_chan_idx = 0;
@@ -488,6 +497,8 @@ static int nan_de_srv_time_to_next(struct nan_de *de,
 			next = tmp;
 	}
 
+	/* TODO-Sarvesh: need to wait on current channel if in pauseState
+	 * (upstream commit 77ac402755)*/
 	tmp = nan_de_next_multicast(de, srv, now);
 	if (tmp >= 0 && (next == -1 || tmp < next))
 		next = tmp;
@@ -1291,7 +1302,7 @@ int nan_de_publish(struct nan_de *de, const char *service_name,
 	srv->first_multi_chan = true;
 	nan_de_start_new_publish_state(srv, true);
 
-	wpa_printf(MSG_DEBUG, "NAN: Assigned new publish handle %d for %s",
+	wpa_printf(MSG_INFO, "NAN: Assigned new publish handle %d for %s",
 		   publish_id, service_name);
 	srv->id = publish_id;
 	nan_de_add_srv(de, srv);
@@ -1382,7 +1393,7 @@ int nan_de_subscribe(struct nan_de *de, const char *service_name,
 			goto fail;
 	}
 
-	wpa_printf(MSG_DEBUG, "NAN: Assigned new subscribe handle %d for %s",
+	wpa_printf(MSG_INFO, "NAN: Assigned new subscribe handle %d for %s",
 		   subscribe_id, service_name);
 	srv->id = subscribe_id;
 	nan_de_add_srv(de, srv);

@@ -845,12 +845,6 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, 
 {
     uint8_t pub_id;
 
-    if (s_usd_in_progress) {
-        return esp_nan_usd_publish(publish_cfg->service_name, publish_cfg->protocol, publish_cfg->ttl, publish_cfg->ssi,
-                        publish_cfg->ssi_len, publish_cfg->usd_default_publish_channel, publish_cfg->usd_chan_list,
-                        publish_cfg->usd_chan_list_len);
-    }
-
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {
         ESP_LOGE(TAG, "NAN not started!");
@@ -899,12 +893,6 @@ fail:
 uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe_cfg)
 {
     uint8_t sub_id;
-
-    if (s_usd_in_progress) {
-        /* ToDo: Do we need an arg for subscribe type i.e active, passive ? */
-        return esp_nan_usd_subscribe(subscribe_cfg->service_name, subscribe_cfg->protocol, subscribe_cfg->ttl,
-                        subscribe_cfg->usd_default_subscribe_channel, subscribe_cfg->ssi, subscribe_cfg->ssi_len);
-    }
 
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {

@@ -265,6 +265,7 @@ esp_err_t esp_nan_usd_init(void)
 #else
     bool offload = false;
 #endif
+    int max_listen = 1000; // default supplicant value; hardcoded for now
 
     os_memset(&cb, 0, sizeof(cb));
     cb.ctx = NULL;
@@ -280,7 +281,7 @@ esp_err_t esp_nan_usd_init(void)
     ESP_RETURN_ON_ERROR(esp_wifi_start(), "NAN-USD", "Starting WiFi failed");
 
     ESP_RETURN_ON_ERROR(esp_wifi_get_mac(WIFI_IF_STA, mac), "NAN-USD", "Fetching MAC of STA ifx failed");
-    g_nan_de = nan_de_init(mac, offload, false, &cb);
+    g_nan_de = nan_de_init(mac, offload, false, max_listen, &cb);
     if (!g_nan_de) {
         return ESP_FAIL;
     }

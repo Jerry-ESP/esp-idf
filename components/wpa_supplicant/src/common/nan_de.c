@@ -1032,7 +1032,8 @@ static void nan_de_rx_subscribe(struct nan_de *de, struct nan_de_service *srv,
         if (!os_reltime_initialized(&srv->pause_state_end))
                 nan_de_pause_state(srv, peer_addr, instance_id);
 #else
-        nan_de_pause_state(srv, peer_addr, instance_id);
+	if (!srv->is_p2p)
+		nan_de_pause_state(srv, peer_addr, instance_id);
 #endif
 
 offload:

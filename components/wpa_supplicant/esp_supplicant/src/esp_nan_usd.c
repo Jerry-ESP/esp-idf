@@ -151,6 +151,7 @@ static int esp_nan_de_listen(void *ctx, unsigned int freq, unsigned int duration
     req->wait_time_ms = duration;
     req->rx_cb = esp_nan_de_rx_action;
     req->done_cb = NULL;
+    req->no_broadcast = false;
 
     if (esp_wifi_remain_on_channel(req) != ESP_OK) {
         wpa_printf(MSG_ERROR, "ROC request failure");

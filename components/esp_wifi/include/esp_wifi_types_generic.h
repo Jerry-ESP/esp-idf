@@ -828,9 +828,11 @@ typedef struct {
     uint8_t channel;                   /**< Channel on which to perform ROC Operation */
     wifi_second_chan_t sec_channel;    /**< Secondary channel */
     uint32_t wait_time_ms;             /**< Duration to wait for on target channel */
+    //TODO: mention that only action frames will be passed to this rx callback
     wifi_action_rx_cb_t rx_cb;         /**< Rx Callback to receive any response */
     uint8_t op_id;                     /**< ID of this specific ROC operation provided by wifi driver */
     wifi_action_roc_done_cb_t done_cb; /**< Callback to function that will be called upon ROC done. If assigned, WIFI_EVENT_ROC_DONE event will not be posted */
+    bool no_broadcast; //TODO: add description
 } wifi_roc_req_t;
 
 /**

@@ -23,6 +23,14 @@ extern "C" {
     .discovery_flag = 0, \
 };
 
+#define WIFI_USD_NAN_CONFIG_DEFAULT() { \
+    .op_channel = 6, \
+    .master_pref = 2, \
+    .scan_time = 3, \
+    .warm_up_sec = 5, \
+    .discovery_flag = 1, \
+};
+
 #define NDP_STATUS_ACCEPTED     1
 #define NDP_STATUS_REJECTED     2
 
@@ -46,7 +54,7 @@ struct nan_peer_record {
   * @attention  This API should be called after esp_wifi_init().
   *
   * @param      nan_cfg     NAN related parameters to be configured.
-  * @param      usd_enabled Setting this to true will start USD
+  * @param      discovery_flag Setting this to true will start USD
   *
   * @return
   *    - ESP_OK: succeed
@@ -58,7 +66,7 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg);
   * @brief      Stop NAN Discovery or USD and end publish/subscribe services
   *
   * @attention  This API will end datapaths if any in NAN synchronization
-  * @attention  This API will stop USD if usd_enabled is set to true, else it will stop NAN Discovery
+  * @attention  This API will stop USD if discovery_flag is set to true, else it will stop NAN Discovery
   *
   * @return
   *    - ESP_OK: succeed
@@ -66,11 +74,13 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg);
   */
 esp_err_t esp_wifi_nan_stop(void);
 
+//TODO-Sarvesh: Add description
+wifi_nan_usd_config_t esp_wifi_nan_get_default_usd_config();
 /**
   * @brief      Start Publishing a service to the NAN/USD Peers in vicinity
   *
   * @attention  This API should be called after esp_wifi_nan_start().
-  * @attention  This API will start a publisher in USD if usd_enabled is true
+  * @attention  This API will start a publisher in USD if discovery_flag is true
   *
   * @param      publish_cfg  Configuration parameters for publishing a service.
   * @param      ndp_resp_needed Setting this true will require user response for every NDP Req using esp_wifi_nan_datapath_resp API.
@@ -85,7 +95,7 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, 
   * @brief      Subscribe to a service published by a NAN peer within a cluster or a USD peer
   *
   * @attention  This API should be called after esp_wifi_nan_start().
-  * @attention  This API will start a subscriber in USD if usd_enabled is true
+  * @attention  This API will start a subscriber in USD if discovery_flag is true
   *
   * @param      subscribe_cfg  Configuration parameters for subscribing for a service.
   *
@@ -106,6 +116,9 @@ uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe
   *    - ESP_OK: succeed
   *    - others: failed
   */
+//TODO-Sarvesh: Can we rename this function to esp_wifi_nan_send_follow_up_message() ?
+// or something which mentions the follow-up in the function name. (To be consistent
+// with the specification)
 esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params);
 
 /**

@@ -560,9 +560,12 @@ static int nan_de_srv_time_to_next(struct nan_de *de,
 
 	if (os_reltime_initialized(&srv->next_publish_state)) {
 		os_reltime_sub(&srv->next_publish_state, now, &diff);
+#ifndef ESP_SUPPLICANT
+//TODO-Sarvesh: Fix this: Why our diff.sec is unsiged and upstream is signed ?
 		if (diff.sec < 0 || (diff.sec == 0 && diff.usec < 0))
 			tmp = 0;
 		else
+#endif /* ESP_SUPPLICANT */
 			tmp = os_reltime_in_ms(&diff);
 		if (next == -1 || tmp < next)
 			next = tmp;
@@ -677,7 +680,9 @@ static void nan_de_timer(void *eloop_ctx, void *timeout_ctx)
 
 		if (srv_next == 0 && !started && !de->offload &&
 		    de->listen_freq == 0 && de->ext_listen_freq == 0 &&
+#ifndef ESP_SUPPLICANT
 		    de->tx_wait_end_freq == 0 &&
+#endif
 		    nan_de_next_multicast(de, srv, &now) == 0) {
 			started = true;
 			nan_de_tx_multicast(de, srv, 0);
@@ -1066,6 +1071,7 @@ static void nan_de_rx_subscribe(struct nan_de *de, struct nan_de_service *srv,
 
 #ifdef ESP_SUPPLICANT
         /* Don't reset pause state timeout for every replied event */
+		/* TODO-Sarvesh: Check if this is necessary now*/
         if (!os_reltime_initialized(&srv->pause_state_end))
                 nan_de_pause_state(srv, peer_addr, instance_id);
 #else
@@ -1103,6 +1109,7 @@ static void nan_de_rx_follow_up(struct nan_de *de, struct nan_de_service *srv,
 #ifdef ESP_SUPPLICANT
         /* After receiving followup with SSI from peer that triggered pause state,
         * continue to be in pause state until USD is terminated */
+	/* TODO-Sarvesh This must be resolved in later upstream commits. Verify this */
         if (os_reltime_initialized(&srv->pause_state_end) && ssi &&
             srv->type == NAN_DE_PUBLISH && ether_addr_equal(peer_addr, srv->sel_peer_addr)) {
             srv->pause_indefinitely = true;

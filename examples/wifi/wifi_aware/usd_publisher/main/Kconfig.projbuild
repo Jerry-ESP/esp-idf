@@ -19,10 +19,10 @@ menu "Example Configuration"
             Default channel of publisher
 
     config ESP_WIFI_USD_SVC_SPECIFIC_INFO
-        string "Service specific info to be transmitted in followup"
-        default "SSI of Publisher"
+        string "Service specific info to be transmitted in a followup message"
+        default "Welcome"
         help
-            SSI to be transmitted in publish and followup frames
+            SSI to be transmitted in a followup frame
 
     config ESP_WIFI_USD_SERVICE_PROTOCOL
         int "Service protocol type"

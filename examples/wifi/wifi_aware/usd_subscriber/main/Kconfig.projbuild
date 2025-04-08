@@ -19,10 +19,10 @@ menu "Example Configuration"
             Default channel of subscriber
 
     config ESP_WIFI_USD_SVC_SPECIFIC_INFO
-        string "Service specific info to be transmitted in followup"
-        default "SSI of Subscriber"
+        string "Service specific info to be transmitted in a followup message"
+        default "Hello"
         help
-            SSI to be transmitted in subscribe and followup frames
+            SSI to be transmitted in a followup frame
 
     config ESP_WIFI_USD_SERVICE_PROTOCOL
         int "Service protocol type"

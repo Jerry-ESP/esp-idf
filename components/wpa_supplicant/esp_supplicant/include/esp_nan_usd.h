@@ -14,6 +14,8 @@ extern "C" {
 #include "common/nan_de.h"
 #include "esp_wifi_types.h"
 
+// TODO-Sarvesh: Make usd specific APIs private.
+// User needs to only use APIs from 'wifi_apps/nan_app/include/esp_nan.h'
 esp_err_t esp_nan_usd_init(void);
 
 esp_err_t esp_nan_usd_deinit(void);

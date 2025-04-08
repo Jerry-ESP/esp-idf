@@ -738,6 +738,8 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
     wifi_mode_t mode;
     esp_err_t ret;
     wifi_config_t config = {0};
+    bool usd_enabled = nan_cfg->discovery_flag;
+    s_usd_in_progress = false;
 
     ret = esp_wifi_get_mode(&mode);
     if (ret == ESP_ERR_WIFI_NOT_INIT) {
@@ -748,47 +750,69 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
         return ret;
     }
 
-    if (!s_nan_data_lock) {
-        ESP_LOGE(TAG, "NAN Data lock doesn't exist");
+#if (!CONFIG_ESP_WIFI_NAN_ENABLE)
+    if (!usd_enabled) {
+        ESP_LOGE(TAG, "Nan-Synchronization depends on"
+                "CONFIG_ESP_WIFI_NAN_ENABLE being enabled");
         return ESP_FAIL;
     }
+#endif
 
-    NAN_DATA_LOCK();
-    if (s_nan_ctx.state & NAN_STARTED_BIT) {
-        ESP_LOGI(TAG, "NAN already started");
+    /* Note: For now, NAN-USD and NAN-Sync can not coexist.
+     * TODO-Sarvesh: Fix this and use 's_nan_ctx' variables for USD also
+     * */
+    if (usd_enabled) {
+        /* NAN-USD Only */
+        ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "nan_usd", "Failed to initialise NAN USD engine");
+        //os_event_group_set_bits(nan_event_group, NAN_STARTED_BIT);
+        s_usd_in_progress = true;
+        return ESP_OK;
+    } else {
+        /* NAN-Synchronization Only */
+        if (!s_nan_data_lock) {
+            ESP_LOGE(TAG, "NAN Data lock doesn't exist");
+            return ESP_FAIL;
+        }
+
+        NAN_DATA_LOCK();
+        if (s_nan_ctx.state & NAN_STARTED_BIT) {
+            ESP_LOGI(TAG, "NAN already started");
+            NAN_DATA_UNLOCK();
+            return ESP_OK;
+        }
         NAN_DATA_UNLOCK();
+
+        ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_NAN), TAG, "Set mode NAN failed");
+
+        memcpy(&config.nan, nan_cfg, sizeof(wifi_nan_config_t));
+        ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_NAN, &config), TAG, "Setting NAN config failed");
+
+        if (esp_wifi_start() != ESP_OK) {
+            ESP_LOGE(TAG, "Starting wifi failed");
+            NAN_DATA_LOCK();
+            s_nan_ctx.nan_netif = NULL;
+            NAN_DATA_UNLOCK();
+            return ESP_FAIL;
+        }
+
+/*
+        s_usd_in_progress = false;
+        if (nan_cfg->discovery_flag) {
+            s_usd_in_progress = true;
+            ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "nan_usd", "Failed to initialise NAN USD engine");
+            esp_nan_action_start(NULL);
+        }
+*/
+
+        EventBits_t bits = os_event_group_wait_bits(nan_event_group, NAN_STARTED_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
+        if (!(bits & NAN_STARTED_BIT)) {
+            NAN_DATA_LOCK();
+            s_nan_ctx.nan_netif = NULL;
+            NAN_DATA_UNLOCK();
+            return ESP_FAIL;
+        }
         return ESP_OK;
     }
-    NAN_DATA_UNLOCK();
-
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_NAN), TAG, "Set mode NAN failed");
-
-    memcpy(&config.nan, nan_cfg, sizeof(wifi_nan_config_t));
-    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_NAN, &config), TAG, "Setting NAN config failed");
-
-    if (esp_wifi_start() != ESP_OK) {
-        ESP_LOGE(TAG, "Starting wifi failed");
-        NAN_DATA_LOCK();
-        s_nan_ctx.nan_netif = NULL;
-        NAN_DATA_UNLOCK();
-        return ESP_FAIL;
-    }
-
-    s_usd_in_progress = false;
-    if (nan_cfg->usd_enabled) {
-        s_usd_in_progress = true;
-        ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "nan_usd", "Failed to initialise NAN USD engine");
-        esp_nan_action_start(NULL);
-    }
-
-    EventBits_t bits = os_event_group_wait_bits(nan_event_group, NAN_STARTED_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
-    if (!(bits & NAN_STARTED_BIT)) {
-        NAN_DATA_LOCK();
-        s_nan_ctx.nan_netif = NULL;
-        NAN_DATA_UNLOCK();
-        return ESP_FAIL;
-    }
-    return ESP_OK;
 }
 
 esp_err_t esp_wifi_nan_stop(void)
@@ -841,10 +865,60 @@ esp_err_t esp_wifi_nan_stop(void)
     return ESP_OK;
 }
 
-uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, bool ndp_resp_needed)
+//TODO-Sarvesh: ndp_resp_needed should be part of the wifi_nan_publish_cfg_t (but breaking change)
+uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg,
+        bool ndp_resp_needed)
 {
     uint8_t pub_id;
 
+    if (publish_cfg->usd_discovery_flag && !s_usd_in_progress) {
+        ESP_LOGE(TAG, "Can not start Publish function with USD Discovery "
+                "when USD is not enabled");
+        return 0;
+    }
+
+    if (!publish_cfg->usd_discovery_flag && s_usd_in_progress) {
+        // XXX Add support for NAN-Sync and NAN-USD concurrent discovery
+        ESP_LOGE(TAG, "Can not start Publish function with "
+                "NAN-Synchronization Discovery when USD is enabled");
+        return 0;
+    }
+
+    if ((publish_cfg->ssi_len && publish_cfg->ssi == NULL) ||
+        (publish_cfg->ssi &&
+         (!publish_cfg->ssi_len ||
+          publish_cfg->ssi_len > ESP_WIFI_MAX_SVC_SSI_LEN))) {
+        ESP_LOGE(TAG, "Configured ssi and ssi_len(%d) incorrect",
+                publish_cfg->ssi_len);
+        return 0;
+    }
+
+    if (publish_cfg->ssi &&
+            !memcmp(publish_cfg->ssi, s_wfa_oui, sizeof(s_wfa_oui))) {
+        /* WFA defined Service Specific Info */
+        wifi_nan_wfa_ssi_t *wfa_ssi = (wifi_nan_wfa_ssi_t *)publish_cfg->ssi;
+        if (wfa_ssi->proto >= WIFI_SVC_PROTO_MAX) {
+            ESP_LOGI(TAG, "Unrecognized WFA Defined SSI protocol (%d)",
+                    wfa_ssi->proto);
+        }
+    }
+
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
+    if (s_usd_in_progress) {
+        int tmp_publish_id = esp_nan_usd_publish(publish_cfg);
+        if (tmp_publish_id == -1) {
+            ESP_LOGE(TAG, "Failed to publish service '%s'",
+                    publish_cfg->service_name);
+            return 0;
+        }
+        pub_id = tmp_publish_id;
+        ESP_LOGI(TAG, "Started Publishing %s [Service ID - %u]",
+                publish_cfg->service_name, pub_id);
+        return pub_id;
+    }
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
+
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {
         ESP_LOGE(TAG, "NAN not started!");
@@ -857,23 +931,11 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, 
     }
 
     if (nan_find_own_svc_by_name(publish_cfg->service_name)) {
-        ESP_LOGE(TAG, "Service name %s already used!", publish_cfg->service_name);
+        ESP_LOGE(TAG, "Service name %s already used!",
+                publish_cfg->service_name);
         goto fail;
     }
 
-    if ((publish_cfg->ssi_len && publish_cfg->ssi == NULL) ||
-        (publish_cfg->ssi && (!publish_cfg->ssi_len || publish_cfg->ssi_len > ESP_WIFI_MAX_SVC_SSI_LEN))) {
-        ESP_LOGE(TAG, "Configured ssi and ssi_len(%d) incorrect", publish_cfg->ssi_len);
-        goto fail;
-    }
-
-    if (publish_cfg->ssi && !memcmp(publish_cfg->ssi, s_wfa_oui, sizeof(s_wfa_oui))) {
-        /* WFA defined Service Specific Info */
-        wifi_nan_wfa_ssi_t *wfa_ssi = (wifi_nan_wfa_ssi_t *)publish_cfg->ssi;
-        if (wfa_ssi->proto >= WIFI_SVC_PROTO_MAX) {
-            ESP_LOGI(TAG, "Unrecognized WFA Defined SSI protocol (%d)", wfa_ssi->proto);
-        }
-    }
 
     if (esp_nan_internal_publish_service(publish_cfg, &pub_id, false) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to publish service '%s'", publish_cfg->service_name);
@@ -888,12 +950,57 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg, 
 fail:
     NAN_DATA_UNLOCK();
     return 0;
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+    return 0;
 }
 
 uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe_cfg)
 {
     uint8_t sub_id;
 
+    if (subscribe_cfg->usd_discovery_flag && !s_usd_in_progress) {
+        ESP_LOGE(TAG, "Can not start Subscribe function with USD Discovery "
+                "when USD is not enabled");
+        return 0;
+    }
+
+    if (!subscribe_cfg->usd_discovery_flag && s_usd_in_progress) {
+        // XXX Add support for NAN-Sync and NAN-USD concurrent discovery
+        ESP_LOGE(TAG, "Can not start Subscribe function with "
+                "NAN-Synchronization Discovery when USD is enabled");
+        return 0;
+    }
+
+    if ((subscribe_cfg->ssi_len && subscribe_cfg->ssi == NULL) ||
+        (subscribe_cfg->ssi && (!subscribe_cfg->ssi_len || subscribe_cfg->ssi_len > ESP_WIFI_MAX_SVC_SSI_LEN))) {
+        ESP_LOGE(TAG, "Configured ssi and ssi_len(%d) incorrect", subscribe_cfg->ssi_len);
+        return 0;
+    }
+
+    if (subscribe_cfg->ssi && !memcmp(subscribe_cfg->ssi, s_wfa_oui, sizeof(s_wfa_oui))) {
+        /* WFA defined Service Specific Info */
+        wifi_nan_wfa_ssi_t *wfa_ssi = (wifi_nan_wfa_ssi_t *)subscribe_cfg->ssi;
+        if (wfa_ssi->proto >= WIFI_SVC_PROTO_MAX) {
+            ESP_LOGI(TAG, "Unrecognized WFA Defined SSI protocol (%d)", wfa_ssi->proto);
+        }
+    }
+
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
+    if (s_usd_in_progress) {
+        int tmp_sub_id = esp_nan_usd_subscribe(subscribe_cfg);
+        if (tmp_sub_id == -1) {
+            ESP_LOGE(TAG, "Failed to subscribe to service '%s'",
+                    subscribe_cfg->service_name);
+            return 0;
+        }
+        sub_id = tmp_sub_id;
+        ESP_LOGI(TAG, "Started Subscribing to %s [Service ID - %u]",
+                subscribe_cfg->service_name, sub_id);
+        return sub_id;
+    }
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
+
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {
         ESP_LOGE(TAG, "NAN not started!");
@@ -909,19 +1016,6 @@ uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe
         goto fail;
     }
 
-    if ((subscribe_cfg->ssi_len && subscribe_cfg->ssi == NULL) ||
-        (subscribe_cfg->ssi && (!subscribe_cfg->ssi_len || subscribe_cfg->ssi_len > ESP_WIFI_MAX_SVC_SSI_LEN))) {
-        ESP_LOGE(TAG, "Configured ssi and ssi_len(%d) incorrect", subscribe_cfg->ssi_len);
-        goto fail;
-    }
-
-    if (subscribe_cfg->ssi && !memcmp(subscribe_cfg->ssi, s_wfa_oui, sizeof(s_wfa_oui))) {
-        /* WFA defined Service Specific Info */
-        wifi_nan_wfa_ssi_t *wfa_ssi = (wifi_nan_wfa_ssi_t *)subscribe_cfg->ssi;
-        if (wfa_ssi->proto >= WIFI_SVC_PROTO_MAX) {
-            ESP_LOGI(TAG, "Unrecognized WFA Defined SSI protocol (%d)", wfa_ssi->proto);
-        }
-    }
 
     if (esp_nan_internal_subscribe_service(subscribe_cfg, &sub_id, false) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to subscribe to service '%s'", subscribe_cfg->service_name);
@@ -936,38 +1030,55 @@ uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe
 fail:
     NAN_DATA_UNLOCK();
     return 0;
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+    return 0;
 }
 
+//TODO-Sarvesh: Can we rename to esp_wifi_nan_send_followup_message(),
+//more aligned with specification
 esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
 {
     struct peer_svc_info *p_peer_svc;
 
-    if (s_usd_in_progress) {
-        return esp_nan_usd_transmit(fup_params->inst_id, fup_params->ssi, fup_params->ssi_len,
-                        fup_params->peer_mac, fup_params->peer_inst_id);
+    if ((fup_params->ssi_len && fup_params->ssi == NULL) ||
+        (fup_params->ssi &&
+         (!fup_params->ssi_len ||
+          fup_params->ssi_len > ESP_WIFI_MAX_FUP_SSI_LEN))) {
+        ESP_LOGE(TAG, "Configured ssi and ssi_len(%d) incorrect",
+                fup_params->ssi_len);
+        return ESP_FAIL;
     }
 
+    if (fup_params->ssi &&
+            !memcmp(fup_params->ssi, s_wfa_oui, sizeof(s_wfa_oui))) {
+        /* WFA defined Service Specific Info */
+        wifi_nan_wfa_ssi_t *wfa_ssi = (wifi_nan_wfa_ssi_t *)fup_params->ssi;
+        if (wfa_ssi->proto >= WIFI_SVC_PROTO_MAX) {
+            ESP_LOGI(TAG, "Unrecognized WFA Defined SSI protocol (%d)",
+                    wfa_ssi->proto);
+        }
+    }
+
+// TODO-Sarvesh: always enable usd when nan enabled ?
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
+    if (s_usd_in_progress) {
+        if (esp_nan_usd_transmit(fup_params->inst_id, fup_params->ssi,
+                    fup_params->ssi_len, fup_params->peer_mac,
+                    fup_params->peer_inst_id) != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to send Follow-up message!");
+            return ESP_FAIL;
+        }
+    }
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
+
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
     NAN_DATA_LOCK();
-    p_peer_svc = nan_find_peer_svc(fup_params->inst_id, fup_params->peer_inst_id,
-                                        fup_params->peer_mac);
+    p_peer_svc = nan_find_peer_svc(fup_params->inst_id,
+            fup_params->peer_inst_id, fup_params->peer_mac);
     if (!p_peer_svc) {
         ESP_LOGE(TAG, "Cannot send Follow-up, peer not found!");
         NAN_DATA_UNLOCK();
         return ESP_FAIL;
-    }
-
-    if ((fup_params->ssi_len && fup_params->ssi == NULL) ||
-        (fup_params->ssi && (!fup_params->ssi_len || fup_params->ssi_len > ESP_WIFI_MAX_FUP_SSI_LEN))) {
-        ESP_LOGE(TAG, "Configured ssi and ssi_len(%d) incorrect", fup_params->ssi_len);
-        return ESP_FAIL;
-    }
-
-    if (fup_params->ssi && !memcmp(fup_params->ssi, s_wfa_oui, sizeof(s_wfa_oui))) {
-        /* WFA defined Service Specific Info */
-        wifi_nan_wfa_ssi_t *wfa_ssi = (wifi_nan_wfa_ssi_t *)fup_params->ssi;
-        if (wfa_ssi->proto >= WIFI_SVC_PROTO_MAX) {
-            ESP_LOGI(TAG, "Unrecognized WFA Defined SSI protocol (%d)", wfa_ssi->proto);
-        }
     }
 
     if (!fup_params->inst_id) {
@@ -986,13 +1097,18 @@ esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
         return ESP_FAIL;
     }
 
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
     if (fup_params->ssi) {
-        ESP_LOGD(TAG, "Sent below payload to Peer "MACSTR" with Service ID %d",
-                      MAC2STR(fup_params->peer_mac), fup_params->peer_inst_id);
-        ESP_LOG_BUFFER_HEXDUMP(TAG, fup_params->ssi, fup_params->ssi_len, ESP_LOG_DEBUG);
+        ESP_LOGI(TAG, "Sent below payload in Follow-up message to Peer "
+                ""MACSTR" with Service ID %d",
+                      MAC2STR(fup_params->peer_mac),
+                      fup_params->peer_inst_id);
+        ESP_LOG_BUFFER_HEXDUMP(TAG, fup_params->ssi,
+                fup_params->ssi_len, ESP_LOG_INFO);
     } else {
-        ESP_LOGI(TAG, "Sent message '%s' to Peer "MACSTR" with Service ID %d", fup_params->svc_info,
-                  MAC2STR(fup_params->peer_mac), fup_params->peer_inst_id);
+        ESP_LOGI(TAG, "Sent message '%s' to Peer "MACSTR" with Service ID %d",
+                fup_params->svc_info, MAC2STR(fup_params->peer_mac),
+                fup_params->peer_inst_id);
     }
     return ESP_OK;
 }
@@ -1034,20 +1150,34 @@ done:
 
 esp_err_t esp_wifi_nan_cancel_publish(uint8_t publish_id)
 {
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
     if (s_usd_in_progress) {
         return esp_nan_usd_cancel_publish(publish_id);
-    } else {
+    }
+    else
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
+    {
         return esp_wifi_nan_cancel_service(publish_id);
     }
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+    return ESP_FAIL; // should never reach
 }
 
 esp_err_t esp_wifi_nan_cancel_subscribe(uint8_t subscribe_id)
 {
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
     if (s_usd_in_progress) {
         return esp_nan_usd_cancel_subscribe(subscribe_id);
-    } else {
+    }
+    else
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
+    {
         return esp_wifi_nan_cancel_service(subscribe_id);
     }
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+    return ESP_FAIL; // should never reach
 }
 
 uint8_t esp_wifi_nan_datapath_req(wifi_nan_datapath_req_t *req)
@@ -1308,4 +1438,19 @@ esp_err_t esp_wifi_nan_get_peer_info(char *svc_name, uint8_t *peer_mac, struct n
         NAN_DATA_UNLOCK();
         return ESP_FAIL;
     }
+}
+
+static uint8_t usd_default_chan_list[] = {1, 6, 11};
+wifi_nan_usd_config_t esp_wifi_nan_get_default_usd_config()
+{
+    wifi_nan_usd_config_t config = {
+        .usd_default_channel = 6,
+        .usd_chan_list = usd_default_chan_list,
+        .usd_chan_list_len = sizeof(usd_default_chan_list) / sizeof(usd_default_chan_list[0]),
+        .Nmin = 5,
+        .Nmax = 10,
+        .Mmin = 5,
+        .Mmax = 10
+    };
+    return config;
 }

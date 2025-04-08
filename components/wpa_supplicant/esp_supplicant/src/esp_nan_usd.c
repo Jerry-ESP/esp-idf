@@ -70,15 +70,19 @@ static void nan_de_tx_event_handler(void *arg, esp_event_base_t event_base,
     }
 }
 
+#define NAN_CATEGORY_CODE  0x04  // Public Action Frame category
+#define NAN_PUBLIC_ACTION  0x09  // NAN Public Action Field
+#define NAN_OUI            { 0x50, 0x6F, 0x9A }  // Wi-Fi Alliance OUI
+#define NAN_OUI_TYPE       0x13  // NAN Service Discovery Frame type
 int esp_nan_de_rx_action(uint8_t *hdr, uint8_t *payload, size_t len, uint8_t channel)
 {
     struct ieee80211_hdr *rx_hdr = (struct ieee80211_hdr *)hdr;
     int freq;
+    uint8_t expected_oui[3] = NAN_OUI;
 
-    freq = ieee80211_chan_to_freq_global(GLOBAL_OPERATING_CLASS_81, channel);
-    if (freq == -1) {
-        wpa_printf(MSG_ERROR, "Invalid channel from Rx action frame");
-        return -1;
+    if (len < 6) {
+        /* Frame too short for NAN-SDF frame */
+        return 0;
     }
     /* NAN SDF
      * Category code - 1 byte
@@ -87,7 +91,29 @@ int esp_nan_de_rx_action(uint8_t *hdr, uint8_t *payload, size_t len, uint8_t cha
      * WFA subtype - 1 byte
      * NAN PROTOCOL - Variable */
 
+    uint8_t category = payload[0];
+    uint8_t public_action = payload[1];
+    uint8_t oui[3] = { payload[2], payload[3], payload[4] };
+    uint8_t oui_type = payload[5];
+
+    if (category == NAN_CATEGORY_CODE &&
+            public_action == NAN_PUBLIC_ACTION &&
+            memcmp(oui, expected_oui, 3) == 0 &&
+            oui_type == NAN_OUI_TYPE) {
+        /* Received a valid NAN Service Discovery Frame */
+    } else {
+        /* Frame is not a NAN SDF frame */
+        return 0;
+    }
+
     payload += 1 + 1 + 3 + 1;
+
+    freq = ieee80211_chan_to_freq_global(GLOBAL_OPERATING_CLASS_81, channel);
+    if (freq == -1) {
+        wpa_printf(MSG_ERROR, "Invalid channel from Rx action frame");
+        return -1;
+    }
+
     nan_de_rx_sdf(g_nan_de, rx_hdr->addr2, rx_hdr->addr3, freq, payload, len - 6);
     return 0;
 }
@@ -96,7 +122,6 @@ static int esp_nan_de_tx(void *ctx, unsigned int freq, unsigned int wait_time,
                          const u8 *dst, const u8 *src, const  u8 *bssid,
                          const struct wpabuf *buf)
 {
-    u8 channel;
     int buf_len = buf->used;
     enum hostapd_hw_mode mode;
 
@@ -107,19 +132,21 @@ static int esp_nan_de_tx(void *ctx, unsigned int freq, unsigned int wait_time,
     }
 
     req->ifx = WIFI_IF_STA;
+    req->type = WIFI_OFFCHAN_TX_REQ;
+    req->wait_time_ms = wait_time;
     memcpy(req->dest_mac, dst, ETH_ALEN);
     req->no_ack = false;
     req->data_len = buf_len;
     req->rx_cb = esp_nan_de_rx_action;
     memcpy(req->data, buf->buf, buf_len);
 
-    mode = ieee80211_freq_to_chan(freq, &channel);
+    mode = ieee80211_freq_to_chan(freq, &req->channel);
     if (mode == NUM_HOSTAPD_MODES) {
         wpa_printf(MSG_ERROR, "Could not determine channel for freq %d", freq);
         return ESP_FAIL;
     }
 
-    if (esp_wifi_action_tx_req(WIFI_OFFCHAN_TX_REQ, channel, wait_time, req) != ESP_OK) {
+    if (esp_wifi_action_tx_req(req) != ESP_OK) {
         wpa_printf(MSG_ERROR, "Offchannel tx request failed");
         os_free(req);
         return ESP_FAIL;
@@ -154,6 +181,9 @@ static int esp_nan_de_listen(void *ctx, unsigned int freq, unsigned int duration
     req->no_broadcast = false;
 
     if (esp_wifi_remain_on_channel(req) != ESP_OK) {
+        //TODO-Sarvesh, wpa_printf will only be enabled when supplicant
+        //debug is enabled. can we make below error logs independant of
+        //wpa_supplicant debug
         wpa_printf(MSG_ERROR, "ROC request failure");
         return ESP_FAIL;
     }
@@ -359,8 +389,8 @@ static int esp_nan_usd_publish_internal(const char *service_name, enum nan_servi
 int esp_nan_usd_publish(const wifi_nan_publish_cfg_t *publish_cfg)
 {
     return esp_nan_usd_publish_internal(publish_cfg->service_name, WIFI_SVC_PROTO_RESERVED, publish_cfg->ttl, publish_cfg->ssi,
-                                        publish_cfg->ssi_len, publish_cfg->usd_default_publish_channel, publish_cfg->usd_chan_list,
-                                        publish_cfg->usd_chan_list_len);
+                                        publish_cfg->ssi_len, publish_cfg->usd_publish_config.usd_default_channel, publish_cfg->usd_publish_config.usd_chan_list,
+                                        publish_cfg->usd_publish_config.usd_chan_list_len);
 }
 
 esp_err_t esp_nan_usd_update_publish(int publish_id, uint8_t *ssi, uint16_t ssi_len)
@@ -397,6 +427,7 @@ static int esp_nan_usd_subscribe_internal(const char *service_name, enum nan_ser
 {
     int subscribe_id, freq;
     struct wpabuf *buf = NULL;
+    // TODO-Sarvesh: What is user wants to configure this parameters ?
     struct nan_subscribe_params sub_params = ESP_USD_SUBSCRIBE_DEFAULT_PARAMS();
     bool p2p = false;
 
@@ -426,7 +457,7 @@ static int esp_nan_usd_subscribe_internal(const char *service_name, enum nan_ser
 int esp_nan_usd_subscribe(const wifi_nan_subscribe_cfg_t *subscribe_cfg)
 {
     return esp_nan_usd_subscribe_internal(subscribe_cfg->service_name, WIFI_SVC_PROTO_RESERVED, subscribe_cfg->ttl,
-                                          subscribe_cfg->usd_default_subscribe_channel, subscribe_cfg->ssi, subscribe_cfg->ssi_len);
+                                          subscribe_cfg->usd_subscribe_config.usd_default_channel, subscribe_cfg->ssi, subscribe_cfg->ssi_len);
 }
 
 esp_err_t esp_nan_usd_cancel_subscribe(int subscribe_id)

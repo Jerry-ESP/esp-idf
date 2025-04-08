@@ -38,6 +38,7 @@ static int NAN_RECEIVE = BIT0;
 const char *TAG = "usd_publisher";
 uint8_t g_peer_inst_id;
 uint8_t g_peer_mac[MAC_ADDR_LEN];
+uint8_t g_publish_id;
 
 static void nan_receive_event_handler(void *arg, esp_event_base_t event_base,
                                       int32_t event_id, void *event_data)
@@ -48,11 +49,10 @@ static void nan_receive_event_handler(void *arg, esp_event_base_t event_base,
     }
     g_peer_inst_id = evt->peer_inst_id;
     memcpy(g_peer_mac, evt->peer_if_mac, MAC_ADDR_LEN);
-    /* ToDo : Use something like wpa_hexdump to print the received ssi */
     ESP_LOGI(TAG, "Received message from peer with ID %d and MAC "MACSTR"",
                 evt->peer_inst_id, MAC2STR(evt->peer_if_mac));
     if (evt->ssi_len) {
-        ESP_LOGI(TAG, "SSI len - %d SSI - '%.*s'", evt->ssi_len, evt->ssi_len, (char *)evt->ssi);
+        ESP_LOG_BUFFER_HEXDUMP(TAG, evt->ssi, evt->ssi_len, ESP_LOG_INFO);
     } else {
         ESP_LOGI(TAG, "SSI - [NULL]");
     }
@@ -61,7 +61,6 @@ static void nan_receive_event_handler(void *arg, esp_event_base_t event_base,
 
 void wifi_usd_publish(void)
 {
-    uint8_t publish_id;
     s_nan_event_group = xEventGroupCreate();
     esp_event_handler_instance_t instance_any_id;
 
@@ -71,39 +70,43 @@ void wifi_usd_publish(void)
                     NULL,
                     &instance_any_id));
 
-    ESP_RETURN_VOID_ON_ERROR(esp_nan_usd_init(), TAG, "NAN-USD initialization failed");
+    /* Start USD-NAN Discovery */
+    wifi_nan_config_t usd_nan_cfg = WIFI_USD_NAN_CONFIG_DEFAULT();
+    ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_start(&usd_nan_cfg), TAG, "NAN-USD initialization failed");
 
-    uint8_t chan_list[] = {1,6,11};
     wifi_nan_publish_cfg_t publish_cfg = {
         .service_name = EXAMPLE_USD_SVC_NAME,
         .ttl = EXAMPLE_USD_TTL,
-        .ssi = (uint8_t *)EXAMPLE_USD_SVC_INFO,
-        .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
-        .usd_default_publish_channel = EXAMPLE_USD_DEFAULT_PUB_CHANNEL,
-        .usd_chan_list = chan_list,
-        .usd_chan_list_len = sizeof(chan_list),
+        .ssi = NULL,
+        .ssi_len = 0,
+        .usd_discovery_flag = 1,
+        .usd_publish_config = esp_wifi_nan_get_default_usd_config(),
     };
 
-    publish_id = esp_nan_usd_publish(&publish_cfg);
+    g_publish_id = esp_wifi_nan_publish_service(&publish_cfg, false);
 
-    if (publish_id == 0) {
+
+    if (g_publish_id == 0) {
         ESP_LOGE(TAG, "Publishing to %s failed", publish_cfg.service_name);
         return;
     }
 
-    EventBits_t bits = xEventGroupWaitBits(s_nan_event_group, NAN_RECEIVE, pdFALSE, pdFALSE, portMAX_DELAY);
+    EventBits_t bits = xEventGroupWaitBits(s_nan_event_group, NAN_RECEIVE, pdFALSE, pdFALSE, pdMS_TO_TICKS(EXAMPLE_USD_TTL*1000));
     if (bits & NAN_RECEIVE) {
         xEventGroupClearBits(s_nan_event_group, NAN_RECEIVE);
         wifi_nan_followup_params_t fup_params = {
-            .inst_id = publish_id,
+            .inst_id = g_publish_id,
             .peer_inst_id = g_peer_inst_id,
+            //TODO-Sarvesh: Give a utility function to the user so that the user
+            //can populate the SSI structure properly
             .ssi = (uint8_t *)EXAMPLE_USD_SVC_INFO,
             .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
         };
         memcpy(fup_params.peer_mac, g_peer_mac, MAC_ADDR_LEN);
-        ESP_RETURN_VOID_ON_ERROR(esp_nan_usd_transmit(fup_params.inst_id, fup_params.ssi, fup_params.ssi_len,
-                        fup_params.peer_mac, fup_params.peer_inst_id), TAG, "Sending message to peer with ID %d failed!", g_peer_inst_id);
+        ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_send_message(&fup_params), TAG, "Sending message to the peer with ID %d failed!", g_peer_inst_id);
     }
+
+    esp_wifi_nan_cancel_publish(g_publish_id); // call nan_de_unpause_publish() instead ?
 }
 
 void initialise_wifi(void)

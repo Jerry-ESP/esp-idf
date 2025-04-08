@@ -35,9 +35,11 @@
 
 static EventGroupHandle_t s_nan_event_group;
 static int NAN_RECEIVE = BIT0;
+static int NAN_SRV_MATCH = BIT1;
 const char *TAG = "usd_subscriber";
 uint8_t g_peer_inst_id;
 uint8_t g_peer_mac[MAC_ADDR_LEN];
+uint8_t g_subscribe_id;
 
 static void nan_svc_match_event_handler(void *arg, esp_event_base_t event_base,
                                       int32_t event_id, void *event_data)
@@ -50,11 +52,14 @@ static void nan_svc_match_event_handler(void *arg, esp_event_base_t event_base,
     memcpy(g_peer_mac, evt->pub_if_mac, MAC_ADDR_LEN);
     ESP_LOGI(TAG, "Service matched with peer_id %d peer mac "MACSTR"", evt->publish_id, MAC2STR(evt->pub_if_mac));
     if (evt->ssi_len) {
-        /* ToDo : Use something like wpa_hexdump to print the received ssi */
-        ESP_LOGI(TAG, "SSI len - %d SSI - '%.*s'", evt->ssi_len, evt->ssi_len, (char *)evt->ssi);
+        ESP_LOGI(TAG, "SSI -");
+        //TODO-Sarvesh: replace TAG with 'SSI -' ?
+        ESP_LOG_BUFFER_HEXDUMP(TAG, evt->ssi,
+                evt->ssi_len, ESP_LOG_INFO);
     } else {
         ESP_LOGI(TAG, "SSI - [NULL]");
     }
+    xEventGroupSetBits(s_nan_event_group, NAN_SRV_MATCH);
 }
 
 static void nan_receive_event_handler(void *arg, esp_event_base_t event_base,
@@ -65,20 +70,19 @@ static void nan_receive_event_handler(void *arg, esp_event_base_t event_base,
         return;
     }
 
-    /* ToDo : Use something like wpa_hexdump to print the received ssi */
-    ESP_LOGI(TAG, "Received message from peer with ID %d and MAC "MACSTR"",
+    ESP_LOGI(TAG, "Received Follow-up message from peer with ID %d and MAC "MACSTR"",
                 evt->peer_inst_id, MAC2STR(evt->peer_if_mac));
     if (evt->ssi_len) {
-        ESP_LOGI(TAG, "SSI len - %d SSI - '%.*s'", evt->ssi_len, evt->ssi_len, (char *)evt->ssi);
+        ESP_LOG_BUFFER_HEXDUMP(TAG, evt->ssi, evt->ssi_len, ESP_LOG_INFO);
     } else {
         ESP_LOGI(TAG, "SSI - [NULL]");
     }
     xEventGroupSetBits(s_nan_event_group, NAN_RECEIVE);
+    esp_wifi_nan_cancel_subscribe(g_subscribe_id);
 }
 
 void wifi_usd_subscribe(void)
 {
-    uint8_t subscribe_id;
     s_nan_event_group = xEventGroupCreate();
     esp_event_handler_instance_t instance_any_id;
 
@@ -94,26 +98,36 @@ void wifi_usd_subscribe(void)
                     NULL,
                     &instance_any_id));
 
-    ESP_RETURN_VOID_ON_ERROR(esp_nan_usd_init(), TAG, "NAN-USD initialization failed");
+    /* Start NAN-USD Discovery */
+    wifi_nan_config_t nan_usd_cfg = WIFI_USD_NAN_CONFIG_DEFAULT();
+    esp_wifi_nan_start(&nan_usd_cfg);
 
     wifi_nan_subscribe_cfg_t subscribe_cfg = {
         .service_name = EXAMPLE_USD_SVC_NAME,
         .ttl = EXAMPLE_USD_TTL,
-        .ssi = (uint8_t *)EXAMPLE_USD_SVC_INFO,
-        .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
-        .protocol = EXAMPLE_USD_SERVICE_PROTOCOL,
-        .usd_default_subscribe_channel = EXAMPLE_USD_DEFAULT_SUB_CHANNEL,
+        .ssi = NULL,
+        .ssi_len = 0,
+        .usd_discovery_flag = 1,
+        .usd_subscribe_config = esp_wifi_nan_get_default_usd_config(),
     };
 
-    subscribe_id = esp_nan_usd_subscribe(&subscribe_cfg);
-    if (subscribe_id == 0) {
+    g_subscribe_id = esp_wifi_nan_subscribe_service(&subscribe_cfg);
+    if (g_subscribe_id == 0) {
         ESP_LOGE(TAG, "Subscribing to %s failed", subscribe_cfg.service_name);
         return;
     }
 
-    EventBits_t bits = xEventGroupWaitBits(s_nan_event_group, NAN_RECEIVE, pdFALSE, pdFALSE, portMAX_DELAY);
-    if (bits & NAN_RECEIVE) {
-        xEventGroupClearBits(s_nan_event_group, NAN_RECEIVE);
+    EventBits_t bits = xEventGroupWaitBits(s_nan_event_group, NAN_SRV_MATCH, pdFALSE, pdFALSE, pdMS_TO_TICKS(EXAMPLE_USD_TTL*1000));
+    if (bits & NAN_SRV_MATCH) {
+        xEventGroupClearBits(s_nan_event_group, NAN_SRV_MATCH);
+        wifi_nan_followup_params_t fup_params = {
+            .inst_id = g_subscribe_id,
+            .peer_inst_id = g_peer_inst_id,
+            .ssi = (uint8_t *)EXAMPLE_USD_SVC_INFO,
+            .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
+        };
+        memcpy(fup_params.peer_mac, g_peer_mac, MAC_ADDR_LEN);
+        ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_send_message(&fup_params), TAG, "Sending message to the peer with ID %d failed!", g_peer_inst_id);
     }
     return;
 }

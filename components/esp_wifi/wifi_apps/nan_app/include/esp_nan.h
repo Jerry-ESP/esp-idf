@@ -31,6 +31,27 @@ extern "C" {
     .discovery_flag = 1, \
 };
 
+extern uint8_t g_world_2g_chan_list[11];
+#define DEFAULT_USD_PUBLISH_CFG() { \
+    .usd_default_channel = 6, \
+    .usd_chan_list = g_world_2g_chan_list, \
+    .usd_chan_list_len = sizeof(g_world_2g_chan_list)/ sizeof(g_world_2g_chan_list[0]), \
+    .Nmin = 5, \
+    .Nmax = 10, \
+    .Mmin = 5, \
+    .Mmax = 10 \
+}
+
+#define DEFAULT_USD_SUBSCRIBE_CFG() { \
+    .usd_default_channel = 6, \
+    .usd_chan_list = g_world_2g_chan_list, \
+    .usd_chan_list_len = sizeof(g_world_2g_chan_list)/ sizeof(g_world_2g_chan_list[0]), \
+    .Nmin = 5, \
+    .Nmax = 10, \
+    .Mmin = 5, \
+    .Mmax = 10 \
+}
+
 #define NDP_STATUS_ACCEPTED     1
 #define NDP_STATUS_REJECTED     2
 
@@ -74,8 +95,6 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg);
   */
 esp_err_t esp_wifi_nan_stop(void);
 
-//TODO-Sarvesh: Add description
-wifi_nan_usd_config_t esp_wifi_nan_get_default_usd_config();
 /**
   * @brief      Start Publishing a service to the NAN/USD Peers in vicinity
   *

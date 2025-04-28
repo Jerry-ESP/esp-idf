@@ -108,7 +108,7 @@ void wifi_usd_subscribe(void)
         .ssi = NULL,
         .ssi_len = 0,
         .usd_discovery_flag = 1,
-        .usd_subscribe_config = esp_wifi_nan_get_default_usd_config(),
+        .usd_subscribe_config = DEFAULT_USD_SUBSCRIBE_CFG(),
     };
 
     g_subscribe_id = esp_wifi_nan_subscribe_service(&subscribe_cfg);

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2023-2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -46,6 +46,7 @@ static uint8_t null_mac[MACADDR_LEN] = {0};
 static void *s_nan_data_lock = NULL;
 static const uint8_t s_wfa_oui[3] = {0x50, 0x6f, 0x9a};
 static bool s_usd_in_progress = false;
+uint8_t g_world_2g_chan_list[11] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
 
 #define NAN_DATA_LOCK() os_mutex_lock(s_nan_data_lock)
 #define NAN_DATA_UNLOCK() os_mutex_unlock(s_nan_data_lock)
@@ -763,7 +764,9 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
      * */
     if (usd_enabled) {
         /* NAN-USD Only */
-        ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "nan_usd", "Failed to initialise NAN USD engine");
+        ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), "NAN-USD", "Setting STA mode failed");
+        ESP_RETURN_ON_ERROR(esp_wifi_start(), "NAN-USD", "Starting WiFi failed");
+        ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "NAN-USD", "Failed to initialise NAN USD engine");
         //os_event_group_set_bits(nan_event_group, NAN_STARTED_BIT);
         s_usd_in_progress = true;
         return ESP_OK;
@@ -794,15 +797,6 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
             NAN_DATA_UNLOCK();
             return ESP_FAIL;
         }
-
-/*
-        s_usd_in_progress = false;
-        if (nan_cfg->discovery_flag) {
-            s_usd_in_progress = true;
-            ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "nan_usd", "Failed to initialise NAN USD engine");
-            esp_nan_action_start(NULL);
-        }
-*/
 
         EventBits_t bits = os_event_group_wait_bits(nan_event_group, NAN_STARTED_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
         if (!(bits & NAN_STARTED_BIT)) {
@@ -869,7 +863,7 @@ esp_err_t esp_wifi_nan_stop(void)
 uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg,
         bool ndp_resp_needed)
 {
-    uint8_t pub_id;
+    int pub_id;
 
     if (publish_cfg->usd_discovery_flag && !s_usd_in_progress) {
         ESP_LOGE(TAG, "Can not start Publish function with USD Discovery "
@@ -905,13 +899,11 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg,
 
 #ifdef CONFIG_ESP_WIFI_USD_ENABLE
     if (s_usd_in_progress) {
-        int tmp_publish_id = esp_nan_usd_publish(publish_cfg);
-        if (tmp_publish_id == -1) {
+        if ((pub_id = esp_nan_usd_publish(publish_cfg)) == -1) {
             ESP_LOGE(TAG, "Failed to publish service '%s'",
                     publish_cfg->service_name);
             return 0;
         }
-        pub_id = tmp_publish_id;
         ESP_LOGI(TAG, "Started Publishing %s [Service ID - %u]",
                 publish_cfg->service_name, pub_id);
         return pub_id;
@@ -937,7 +929,7 @@ uint8_t esp_wifi_nan_publish_service(const wifi_nan_publish_cfg_t *publish_cfg,
     }
 
 
-    if (esp_nan_internal_publish_service(publish_cfg, &pub_id, false) != ESP_OK) {
+    if (esp_nan_internal_publish_service(publish_cfg, (uint8_t *) &pub_id, false) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to publish service '%s'", publish_cfg->service_name);
         goto fail;
     }
@@ -956,7 +948,7 @@ fail:
 
 uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe_cfg)
 {
-    uint8_t sub_id;
+    int sub_id;
 
     if (subscribe_cfg->usd_discovery_flag && !s_usd_in_progress) {
         ESP_LOGE(TAG, "Can not start Subscribe function with USD Discovery "
@@ -987,13 +979,11 @@ uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe
 
 #ifdef CONFIG_ESP_WIFI_USD_ENABLE
     if (s_usd_in_progress) {
-        int tmp_sub_id = esp_nan_usd_subscribe(subscribe_cfg);
-        if (tmp_sub_id == -1) {
+        if ((sub_id = esp_nan_usd_subscribe(subscribe_cfg)) == -1) {
             ESP_LOGE(TAG, "Failed to subscribe to service '%s'",
                     subscribe_cfg->service_name);
             return 0;
         }
-        sub_id = tmp_sub_id;
         ESP_LOGI(TAG, "Started Subscribing to %s [Service ID - %u]",
                 subscribe_cfg->service_name, sub_id);
         return sub_id;
@@ -1017,13 +1007,13 @@ uint8_t esp_wifi_nan_subscribe_service(const wifi_nan_subscribe_cfg_t *subscribe
     }
 
 
-    if (esp_nan_internal_subscribe_service(subscribe_cfg, &sub_id, false) != ESP_OK) {
+    if (esp_nan_internal_subscribe_service(subscribe_cfg, (uint8_t*) &sub_id, false) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to subscribe to service '%s'", subscribe_cfg->service_name);
         goto fail;
     }
 
     ESP_LOGI(TAG, "Started Subscribing to %s [Service ID - %u]", subscribe_cfg->service_name, sub_id);
-    nan_record_own_svc(sub_id, ESP_NAN_SUBSCRIBE, subscribe_cfg->service_name, false);
+    nan_record_own_svc((uint8_t) sub_id, ESP_NAN_SUBSCRIBE, subscribe_cfg->service_name, false);
     NAN_DATA_UNLOCK();
 
     return sub_id;
@@ -1034,8 +1024,6 @@ fail:
     return 0;
 }
 
-//TODO-Sarvesh: Can we rename to esp_wifi_nan_send_followup_message(),
-//more aligned with specification
 esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
 {
     struct peer_svc_info *p_peer_svc;
@@ -1099,12 +1087,12 @@ esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
 
 #endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
     if (fup_params->ssi) {
-        ESP_LOGI(TAG, "Sent below payload in Follow-up message to Peer "
-                ""MACSTR" with Service ID %d",
+        ESP_LOGI(TAG, "Sent Follow-up message to Peer "
+                ""MACSTR" with Service ID %d and payload length %d",
                       MAC2STR(fup_params->peer_mac),
-                      fup_params->peer_inst_id);
+                      fup_params->peer_inst_id, fup_params->ssi_len);
         ESP_LOG_BUFFER_HEXDUMP(TAG, fup_params->ssi,
-                fup_params->ssi_len, ESP_LOG_INFO);
+                fup_params->ssi_len, ESP_LOG_DEBUG);
     } else {
         ESP_LOGI(TAG, "Sent message '%s' to Peer "MACSTR" with Service ID %d",
                 fup_params->svc_info, MAC2STR(fup_params->peer_mac),
@@ -1438,19 +1426,4 @@ esp_err_t esp_wifi_nan_get_peer_info(char *svc_name, uint8_t *peer_mac, struct n
         NAN_DATA_UNLOCK();
         return ESP_FAIL;
     }
-}
-
-static uint8_t usd_default_chan_list[] = {1, 6, 11};
-wifi_nan_usd_config_t esp_wifi_nan_get_default_usd_config()
-{
-    wifi_nan_usd_config_t config = {
-        .usd_default_channel = 6,
-        .usd_chan_list = usd_default_chan_list,
-        .usd_chan_list_len = sizeof(usd_default_chan_list) / sizeof(usd_default_chan_list[0]),
-        .Nmin = 5,
-        .Nmax = 10,
-        .Mmin = 5,
-        .Mmax = 10
-    };
-    return config;
 }

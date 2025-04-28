@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef ESP_NAN_USD_H
-#define ESP_NAN_USD_H
+#pragma once
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,5 +29,3 @@ esp_err_t esp_nan_usd_cancel_subscribe(int subscribe_id);
 
 esp_err_t esp_nan_usd_transmit(int handle, const uint8_t *ssi, uint16_t ssi_len,
                                const uint8_t *peer_addr, uint8_t req_instance_id);
-
-#endif

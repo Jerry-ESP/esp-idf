@@ -10,7 +10,6 @@
 extern "C" {
 #endif
 
-#include "common/nan_de.h"
 #include "esp_wifi_types.h"
 
 // TODO-Sarvesh: Make usd specific APIs private.

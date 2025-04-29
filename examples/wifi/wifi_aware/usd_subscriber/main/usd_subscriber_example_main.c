@@ -127,6 +127,13 @@ void wifi_usd_subscribe(void)
             .ssi_len = strlen(EXAMPLE_USD_SVC_INFO),
         };
         memcpy(fup_params.peer_mac, g_peer_mac, MAC_ADDR_LEN);
+
+        ESP_LOGI(TAG, "Sending message to the peer with ID %d", g_peer_inst_id);
+        if (fup_params.ssi_len) {
+            ESP_LOG_BUFFER_HEXDUMP(TAG, fup_params.ssi, fup_params.ssi_len, ESP_LOG_INFO);
+        } else {
+            ESP_LOGI(TAG, "SSI - [NULL]");
+        }
         ESP_RETURN_VOID_ON_ERROR(esp_wifi_nan_send_message(&fup_params), TAG, "Sending message to the peer with ID %d failed!", g_peer_inst_id);
     }
     return;

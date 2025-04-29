@@ -40,14 +40,19 @@
 
 /* Global Variables */
 static const char *TAG = "nan_app";
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
 static EventGroupHandle_t nan_event_group;
 static bool s_app_default_handlers_set = false;
 static uint8_t null_mac[MACADDR_LEN] = {0};
 static void *s_nan_data_lock = NULL;
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
 static const uint8_t s_wfa_oui[3] = {0x50, 0x6f, 0x9a};
 static bool s_usd_in_progress = false;
 uint8_t g_world_2g_chan_list[11] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
 
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
 #define NAN_DATA_LOCK() os_mutex_lock(s_nan_data_lock)
 #define NAN_DATA_UNLOCK() os_mutex_unlock(s_nan_data_lock)
 
@@ -734,6 +739,8 @@ void esp_nan_action_stop(void)
     os_event_group_set_bits(nan_event_group, NAN_STOPPED_BIT);
 }
 
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+
 esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
 {
     wifi_mode_t mode;
@@ -765,12 +772,16 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
     if (usd_enabled) {
         /* NAN-USD Only */
         ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), "NAN-USD", "Setting STA mode failed");
+        memcpy(&config.nan, nan_cfg, sizeof(wifi_nan_config_t));
+        ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_NAN, &config), TAG, "Setting NAN config failed");
         ESP_RETURN_ON_ERROR(esp_wifi_start(), "NAN-USD", "Starting WiFi failed");
         ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "NAN-USD", "Failed to initialise NAN USD engine");
         //os_event_group_set_bits(nan_event_group, NAN_STARTED_BIT);
         s_usd_in_progress = true;
         return ESP_OK;
-    } else {
+    }
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
+    else {
         /* NAN-Synchronization Only */
         if (!s_nan_data_lock) {
             ESP_LOGE(TAG, "NAN Data lock doesn't exist");
@@ -807,10 +818,22 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
         }
         return ESP_OK;
     }
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
+    return ESP_FAIL;
 }
 
 esp_err_t esp_wifi_nan_stop(void)
 {
+    //TODO-Sarvesh: Protect all s_usd_in_progress by CONFIG_ESP_WIFI_NAN_ENABLE ?
+    // or 1) we want to always enable USD
+    //    2) Always enable USD when NAN-Sync is enabled ?
+    if (s_usd_in_progress) {
+        esp_nan_usd_deinit();
+        s_usd_in_progress  = false;
+        return ESP_OK;
+    }
+
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
     NAN_DATA_LOCK();
     if (!(s_nan_ctx.state & NAN_STARTED_BIT)) {
         ESP_LOGE(TAG, "NAN isn't started");
@@ -842,20 +865,15 @@ esp_err_t esp_wifi_nan_stop(void)
 
     ESP_RETURN_ON_ERROR(esp_wifi_stop(), TAG, "Stopping NAN failed");
 
-    if (s_usd_in_progress) {
-        esp_nan_usd_deinit();
-        esp_nan_action_stop();
-    }
-
     EventBits_t bits = os_event_group_wait_bits(nan_event_group, NAN_STOPPED_BIT, pdFALSE, pdFALSE, portMAX_DELAY);
     if (!(bits & NAN_STOPPED_BIT)) {
         return ESP_FAIL;
     }
 
-    s_usd_in_progress  = false;
     NAN_DATA_LOCK();
     memset(&s_nan_ctx, 0, sizeof(nan_ctx_t));
     NAN_DATA_UNLOCK();
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
     return ESP_OK;
 }
 
@@ -1026,7 +1044,6 @@ fail:
 
 esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
 {
-    struct peer_svc_info *p_peer_svc;
 
     if ((fup_params->ssi_len && fup_params->ssi == NULL) ||
         (fup_params->ssi &&
@@ -1056,10 +1073,12 @@ esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
             ESP_LOGE(TAG, "Failed to send Follow-up message!");
             return ESP_FAIL;
         }
+        return ESP_OK;
     }
 #endif /* CONFIG_ESP_WIFI_USD_ENABLE */
 
 #ifdef CONFIG_ESP_WIFI_NAN_ENABLE
+    struct peer_svc_info *p_peer_svc;
     NAN_DATA_LOCK();
     p_peer_svc = nan_find_peer_svc(fup_params->inst_id,
             fup_params->peer_inst_id, fup_params->peer_mac);
@@ -1101,6 +1120,7 @@ esp_err_t esp_wifi_nan_send_message(wifi_nan_followup_params_t *fup_params)
     return ESP_OK;
 }
 
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
 esp_err_t esp_wifi_nan_cancel_service(uint8_t service_id)
 {
     NAN_DATA_LOCK();
@@ -1135,6 +1155,7 @@ done:
     NAN_DATA_UNLOCK();
     return ESP_OK;
 }
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
 
 esp_err_t esp_wifi_nan_cancel_publish(uint8_t publish_id)
 {
@@ -1168,6 +1189,7 @@ esp_err_t esp_wifi_nan_cancel_subscribe(uint8_t subscribe_id)
     return ESP_FAIL; // should never reach
 }
 
+#ifdef CONFIG_ESP_WIFI_NAN_ENABLE
 uint8_t esp_wifi_nan_datapath_req(wifi_nan_datapath_req_t *req)
 {
     uint8_t ndp_id = 0;
@@ -1427,3 +1449,4 @@ esp_err_t esp_wifi_nan_get_peer_info(char *svc_name, uint8_t *peer_mac, struct n
         return ESP_FAIL;
     }
 }
+#endif /* CONFIG_ESP_WIFI_NAN_ENABLE */

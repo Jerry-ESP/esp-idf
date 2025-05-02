@@ -775,8 +775,6 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
     if (usd_enabled) {
         /* NAN-USD Only */
         ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), "NAN-USD", "Setting STA mode failed");
-        memcpy(&config.nan, nan_cfg, sizeof(wifi_nan_config_t));
-        ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_NAN, &config), TAG, "Setting NAN config failed");
         ESP_RETURN_ON_ERROR(esp_wifi_start(), "NAN-USD", "Starting WiFi failed");
         ESP_RETURN_ON_ERROR(esp_nan_usd_init(), "NAN-USD", "Failed to initialise NAN USD engine");
         //os_event_group_set_bits(nan_event_group, NAN_STARTED_BIT);

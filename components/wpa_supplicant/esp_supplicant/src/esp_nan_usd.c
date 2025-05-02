@@ -80,13 +80,10 @@ static void nan_de_tx_event_handler(void *arg, esp_event_base_t event_base,
     }
 }
 
-#define NAN_OUI            { 0x50, 0x6F, 0x9A }  // Wi-Fi Alliance OUI
-#define NAN_OUI_TYPE       0x13  // NAN Service Discovery Frame type
 int esp_nan_de_rx_action(uint8_t *hdr, uint8_t *payload, size_t len, uint8_t channel)
 {
     struct ieee80211_hdr *rx_hdr = (struct ieee80211_hdr *)hdr;
     int freq;
-    uint8_t expected_oui[3] = NAN_OUI;
 
     if (len < 6) {
         /* Frame too short for NAN-SDF frame */
@@ -101,12 +98,12 @@ int esp_nan_de_rx_action(uint8_t *hdr, uint8_t *payload, size_t len, uint8_t cha
 
     uint8_t category = payload[0];
     uint8_t public_action = payload[1];
-    uint8_t oui[3] = { payload[2], payload[3], payload[4] };
+    uint32_t oui_value = (payload[2] << 16) | (payload[3] << 8) | payload[4];
     uint8_t oui_type = payload[5];
 
     if (category == WLAN_ACTION_PUBLIC &&
             public_action == WLAN_PA_VENDOR_SPECIFIC &&
-            memcmp(oui, expected_oui, 3) == 0 &&
+            oui_value == OUI_WFA &&
             oui_type == NAN_OUI_TYPE) {
         /* Received a valid NAN Service Discovery Frame */
     } else {

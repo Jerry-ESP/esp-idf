@@ -17,7 +17,9 @@
 #include "os.h"
 #include "esp_nan.h"
 #include "utils/common.h"
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
 #include "esp_nan_usd.h"
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
 
 /* NAN States */
 #define NAN_STARTED_BIT     BIT0
@@ -47,10 +49,10 @@ static uint8_t null_mac[MACADDR_LEN] = {0};
 static void *s_nan_data_lock = NULL;
 #endif /* CONFIG_ESP_WIFI_NAN_ENABLE */
 #ifdef CONFIG_ESP_WIFI_USD_ENABLE
-static const uint8_t s_wfa_oui[3] = {0x50, 0x6f, 0x9a};
-static bool s_usd_in_progress = false;
 uint8_t g_world_2g_chan_list[11] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
 #endif /* CONFIG_ESP_WIFI_USD_ENABLE */
+static bool s_usd_in_progress = false;
+static const uint8_t s_wfa_oui[3] = {0x50, 0x6f, 0x9a};
 
 #ifdef CONFIG_ESP_WIFI_NAN_ENABLE
 #define NAN_DATA_LOCK() os_mutex_lock(s_nan_data_lock)
@@ -761,7 +763,7 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
 #if (!CONFIG_ESP_WIFI_NAN_ENABLE)
     if (!usd_enabled) {
         ESP_LOGE(TAG, "Nan-Synchronization depends on"
-                "CONFIG_ESP_WIFI_NAN_ENABLE being enabled");
+                "ESP_WIFI_NAN_ENABLE being enabled");
         return ESP_FAIL;
     }
 #endif
@@ -769,6 +771,7 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
     /* Note: For now, NAN-USD and NAN-Sync can not coexist.
      * TODO-Sarvesh: Fix this and use 's_nan_ctx' variables for USD also
      * */
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
     if (usd_enabled) {
         /* NAN-USD Only */
         ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), "NAN-USD", "Setting STA mode failed");
@@ -780,6 +783,7 @@ esp_err_t esp_wifi_nan_start(const wifi_nan_config_t *nan_cfg)
         s_usd_in_progress = true;
         return ESP_OK;
     }
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
 #ifdef CONFIG_ESP_WIFI_NAN_ENABLE
     else {
         /* NAN-Synchronization Only */
@@ -827,11 +831,13 @@ esp_err_t esp_wifi_nan_stop(void)
     //TODO-Sarvesh: Protect all s_usd_in_progress by CONFIG_ESP_WIFI_NAN_ENABLE ?
     // or 1) we want to always enable USD
     //    2) Always enable USD when NAN-Sync is enabled ?
+#ifdef CONFIG_ESP_WIFI_USD_ENABLE
     if (s_usd_in_progress) {
         esp_nan_usd_deinit();
         s_usd_in_progress  = false;
         return ESP_OK;
     }
+#endif /* CONFIG_ESP_WIFI_USD_ENABLE */
 
 #ifdef CONFIG_ESP_WIFI_NAN_ENABLE
     NAN_DATA_LOCK();
